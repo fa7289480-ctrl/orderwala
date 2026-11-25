@@ -1,0 +1,340 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --cream: 243 232 204;        /* #F3E8CC - Page background */
+  --card: 250 244 226;         /* #FAF4E2 - Slightly lighter cream for cards & receipts */
+  --forest: 25 83 43;          /* #19532B - Brand anchor, primary actions, active underline */
+  --sunshine: 255 202 38;      /* #FFCA26 - Highlight only (max once per screen) */
+  --carrot: 248 96 21;         /* #F86015 - Secondary accent (large prices, hover) */
+  --tomato: 212 37 24;         /* #D42518 - Urgent, late, paused, failed, destructive */
+  --kiwi: 154 188 4;           /* #9ABC04 - Success, ready, available, paid */
+  --ink: 16 40 26;             /* #10281A - Primary near-black green text */
+  --muted: 64 94 74;           /* #405E4A - Muted secondary text (WCAG AA on Cream) */
+  --hairline: 214 201 168;     /* #D6C9A8 - 1px hairline borders & dotted leaders */
+}
+
+.dark {
+  --cream: 15 44 25;           /* #0F2C19 - Deepened Forest Green base */
+  --card: 22 61 36;            /* #163D24 - Deepened card & receipt surface */
+  --forest: 25 83 43;          /* #19532B - Brand primary buttons & logo circle */
+  --sunshine: 255 202 38;      /* #FFCA26 - Highlight */
+  --carrot: 248 96 21;         /* #F86015 - Secondary accent */
+  --tomato: 212 37 24;         /* #D42518 - Urgent / paused / destructive */
+  --kiwi: 154 188 4;           /* #9ABC04 - Success / ready / available */
+  --ink: 243 232 204;          /* #F3E8CC - Cream primary text */
+  --muted: 186 208 190;        /* #BAD0BE - WCAG AA muted text on dark forest */
+  --hairline: 45 96 63;        /* #2D603F - Subtle hairline borders */
+}
+
+@theme inline {
+  --color-cream: rgb(var(--cream));
+  --color-card: rgb(var(--card));
+  --color-forest: rgb(var(--forest));
+  --color-sunshine: rgb(var(--sunshine));
+  --color-carrot: rgb(var(--carrot));
+  --color-tomato: rgb(var(--tomato));
+  --color-kiwi: rgb(var(--kiwi));
+  --color-ink: rgb(var(--ink));
+  --color-muted: rgb(var(--muted));
+  --color-hairline: rgb(var(--hairline));
+
+  --font-display: "Fraunces", Georgia, serif;
+  --font-sans: "DM Sans", system-ui, sans-serif;
+  --font-urdu-display: "Noto Nastaliq Urdu", "Noto Naskh Arabic", serif;
+  --font-urdu-body: "Noto Naskh Arabic", "DM Sans", sans-serif;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    background-color: rgb(var(--cream));
+    color: rgb(var(--ink));
+    overflow-x: clip;
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    overflow-x: clip;
+    touch-action: manipulation;
+  }
+
+  h1, h2, h3, h4, .font-display {
+    font-family: var(--font-display);
+  }
+
+  [dir="rtl"] h1,
+  [dir="rtl"] h2,
+  [dir="rtl"] h3,
+  [dir="rtl"] .font-display {
+    font-family: var(--font-urdu-display);
+    line-height: 1.7;
+  }
+
+  [dir="rtl"] {
+    font-family: var(--font-urdu-body);
+  }
+
+  /* Keep focused inputs clear of sticky bottom bars & prevent iOS auto-zoom (<16px) */
+  input,
+  select,
+  textarea {
+    scroll-margin-bottom: 120px;
+  }
+
+  @media (max-width: 767px) {
+    input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+    select,
+    textarea {
+      font-size: 16px;
+    }
+  }
+}
+
+/* Shared Responsive Layout Containers */
+.container-staff {
+  width: 100%;
+  max-width: 1200px;
+  margin-left: auto;
+  margin-right: auto;
+  padding-left: 16px;
+  padding-right: 16px;
+}
+
+.container-customer {
+  width: 100%;
+  max-width: 480px;
+  margin-left: auto;
+  margin-right: auto;
+  padding-left: 16px;
+  padding-right: 16px;
+}
+
+@media (min-width: 768px) {
+  .container-staff,
+  .container-customer {
+    padding-left: 24px;
+    padding-right: 24px;
+  }
+}
+
+@media (min-width: 1024px) {
+  .container-staff,
+  .container-customer {
+    padding-left: 32px;
+    padding-right: 32px;
+  }
+}
+
+/* Standardized Button Variants (3 consistent variants) */
+.btn-primary,
+.btn-secondary,
+.btn-ghost {
+  min-height: 44px;
+  border-radius: 6px;
+  font-size: 0.875rem;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  cursor: pointer;
+  transition: transform 150ms cubic-bezier(0.16, 1, 0.3, 1),
+    background-color 150ms ease,
+    border-color 150ms ease,
+    color 150ms ease,
+    opacity 150ms ease;
+}
+
+.btn-primary {
+  padding: 0.5rem 1rem;
+  background-color: rgb(var(--forest));
+  color: #ffffff;
+  border: 1px solid rgb(var(--forest));
+}
+
+.btn-primary:hover:not(:disabled) {
+  opacity: 0.94;
+}
+
+.btn-secondary {
+  padding: 0.5rem 1rem;
+  background-color: rgb(var(--card));
+  color: rgb(var(--ink));
+  border: 1px solid rgb(var(--hairline));
+}
+
+.btn-secondary:hover:not(:disabled) {
+  border-color: rgb(var(--forest));
+}
+
+.btn-ghost {
+  padding: 0.5rem 0.75rem;
+  background-color: transparent;
+  color: rgb(var(--ink));
+  border: 1px solid transparent;
+}
+
+.btn-ghost:hover:not(:disabled) {
+  border-color: rgb(var(--hairline));
+  background-color: rgb(var(--cream));
+}
+
+.btn-primary:active:not(:disabled),
+.btn-secondary:active:not(:disabled),
+.btn-ghost:active:not(:disabled),
+.btn-press:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.btn-press {
+  transition: transform 150ms cubic-bezier(0.16, 1, 0.3, 1),
+    background-color 150ms ease,
+    border-color 150ms ease,
+    color 150ms ease,
+    opacity 150ms ease;
+}
+
+.btn-primary:disabled,
+.btn-secondary:disabled,
+.btn-ghost:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* Shared Form Input */
+.input-field {
+  width: 100%;
+  min-height: 44px;
+  padding: 0.5rem 0.75rem;
+  background-color: rgb(var(--cream));
+  border: 1px solid rgb(var(--hairline));
+  border-radius: 6px;
+  font-size: 0.875rem;
+  color: rgb(var(--ink));
+  transition: border-color 150ms ease;
+}
+
+.input-field:focus {
+  outline: none;
+  border-color: rgb(var(--forest));
+}
+
+/* Subtle Card Lift on Desktop Hover */
+@media (min-width: 768px) {
+  .card-lift {
+    transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1), border-color 180ms ease;
+  }
+  .card-lift:hover {
+    transform: translateY(-2px);
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.dotted-leader {
+  flex: 1 1 auto;
+  border-bottom: 1.5px dotted rgb(var(--hairline));
+  margin: 0 0.5rem;
+  transform: translateY(-0.28rem);
+  min-width: 1rem;
+}
+
+.receipt-dashed {
+  border-top: 1px dashed rgb(var(--hairline));
+}
+
+/* Shimmer Skeleton */
+@keyframes shimmerSlide {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+.skeleton-shimmer {
+  background: linear-gradient(
+    90deg,
+    rgb(var(--card)) 25%,
+    rgb(var(--hairline) / 0.45) 50%,
+    rgb(var(--card)) 75%
+  );
+  background-size: 200% 100%;
+  animation: shimmerSlide 1.6s ease-in-out infinite;
+}
+
+/* Subtle Pulse for Urgent Late Tickets & Unhandled Guest Alerts */
+@keyframes subtleAlertPulse {
+  0%, 100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.72;
+  }
+}
+
+@keyframes subtleLateBorderPulse {
+  0%, 100% {
+    border-color: rgb(var(--tomato));
+  }
+  50% {
+    border-color: rgb(var(--tomato) / 0.42);
+  }
+}
+
+.pulse-alert-subtle {
+  animation: subtleAlertPulse 2.2s ease-in-out infinite;
+}
+
+.pulse-late-border {
+  animation: subtleLateBorderPulse 2.4s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+  .card-lift:hover,
+  .btn-primary:active,
+  .btn-secondary:active,
+  .btn-ghost:active,
+  .btn-press:active {
+    transform: none !important;
+  }
+}
+
+@media print {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+    transform: none !important;
+  }
+  body {
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+  .no-print {
+    display: none !important;
+  }
+  .print-only {
+    display: block !important;
+  }
+  .print-sheet {
+    border: none !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+}

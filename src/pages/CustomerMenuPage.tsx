@@ -1,0 +1,1119 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
+import {
+  AlertCircle,
+  Clock,
+  Globe,
+  MapPin,
+  Minus,
+  Moon,
+  Plus,
+  Search,
+  ShoppingBag,
+  Star,
+  Sun,
+  X,
+} from 'lucide-react';
+import { BrandLogo } from '../components/shared/BrandLogo';
+import { BottomSheetModal, EASE_OUT } from '../components/shared/MotionPrimitives';
+import { OfflineBanner } from '../components/shared/OfflineBanner';
+import { CreditLine } from '../components/credit-line';
+import { useAuth } from '../context/AuthContext';
+import { useTheme } from '../context/ThemeContext';
+import { useOnlineStatus } from '../hooks/useOnlineStatus';
+import { t } from '../lib/i18n';
+import {
+  readCustomerMenuCache,
+  readCustomerMenuCacheSync,
+  writeCustomerMenuCache,
+} from '../lib/menuCache';
+import { STORAGE_KEYS } from '../lib/mock';
+import { calculateOrderTotals, formatRs } from '../lib/pricing';
+import {
+  placeOrder,
+  subscribeCategories,
+  subscribeCustomerOrders,
+  subscribeMenuItems,
+  subscribeRestaurantBySlug,
+  subscribeTableByLabel,
+} from '../services/firestoreService';
+import type {
+  CartEntry,
+  Category,
+  DiningTable,
+  Language,
+  MenuItem,
+  Order,
+  Restaurant,
+} from '../types/models';
+
+const LANG_KEY = STORAGE_KEYS.lang;
+
+function getOrCreateSessionId(slug: string, tableLabel: string): string {
+  const key = STORAGE_KEYS.session(slug, tableLabel);
+  const existing = localStorage.getItem(key);
+  if (existing) return existing;
+  const fresh = `sess_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+  localStorage.setItem(key, fresh);
+  return fresh;
+}
+
+export const CustomerMenuPage: React.FC = () => {
+  const { restaurantSlug = '', tableLabel = 'T01' } = useParams();
+  const navigate = useNavigate();
+  const { dark, toggleDark } = useTheme();
+  const { ensureAnonymousCustomer, firebaseUser, providerWarning } = useAuth();
+  const isOnline = useOnlineStatus();
+  const reduced = useReducedMotion();
+
+  const initialCached = useMemo(
+    () => (restaurantSlug ? readCustomerMenuCacheSync(restaurantSlug) : null),
+    [restaurantSlug]
+  );
+
+  const [restaurant, setRestaurant] = useState<Restaurant | null | undefined>(() =>
+    !isOnline && initialCached ? initialCached.restaurant : undefined
+  );
+  const [categories, setCategories] = useState<Category[]>(() =>
+    !isOnline && initialCached ? initialCached.categories : []
+  );
+  const [menuItems, setMenuItems] = useState<MenuItem[]>(() =>
+    !isOnline && initialCached ? initialCached.menuItems : []
+  );
+  const [tableDoc, setTableDoc] = useState<DiningTable | null>(() =>
+    !isOnline && initialCached ? (initialCached.table ?? null) : null
+  );
+  const [sessionOrders, setSessionOrders] = useState<Order[]>([]);
+  const [usingCachedMenu, setUsingCachedMenu] = useState<boolean>(
+    () => !isOnline && Boolean(initialCached)
+  );
+  const liveLoadedRef = React.useRef(false);
+
+  const [lang, setLang] = useState<Language>(() => {
+    const saved = localStorage.getItem(LANG_KEY);
+    return saved === 'ur' ? 'ur' : 'en';
+  });
+  const [search, setSearch] = useState('');
+  const [activeCatId, setActiveCatId] = useState<string>('all');
+  const [cartOpen, setCartOpen] = useState(false);
+  const [optionItem, setOptionItem] = useState<MenuItem | null>(null);
+  const [selectedVariant, setSelectedVariant] = useState<string>('');
+  const [selectedAddons, setSelectedAddons] = useState<string[]>([]);
+  const [itemNote, setItemNote] = useState('');
+  const [kitchenNote, setKitchenNote] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+
+  const sessionId = useMemo(
+    () => getOrCreateSessionId(restaurantSlug, tableLabel),
+    [restaurantSlug, tableLabel]
+  );
+
+  const cartStorageKey = STORAGE_KEYS.cart(restaurantSlug, tableLabel);
+  const [cart, setCart] = useState<CartEntry[]>(() => {
+    try {
+      const raw = localStorage.getItem(cartStorageKey);
+      return raw ? (JSON.parse(raw) as CartEntry[]) : [];
+    } catch {
+      return [];
+    }
+  });
+
+  useEffect(() => {
+    localStorage.setItem(cartStorageKey, JSON.stringify(cart));
+  }, [cart, cartStorageKey]);
+
+  useEffect(() => {
+    localStorage.setItem(LANG_KEY, lang);
+  }, [lang]);
+
+  useEffect(() => {
+    void ensureAnonymousCustomer();
+  }, [ensureAnonymousCustomer]);
+
+  // Hydrate cached customer menu from Service Worker Cache Storage when offline or on slow/intermittent signal
+  useEffect(() => {
+    if (!restaurantSlug) return;
+    let cancelled = false;
+
+    const hydrateFromCache = async () => {
+      const cached = await readCustomerMenuCache(restaurantSlug);
+      if (cancelled || !cached || liveLoadedRef.current) return;
+      setRestaurant((prev) => prev ?? cached.restaurant);
+      setCategories((prev) => (prev.length > 0 ? prev : cached.categories));
+      setMenuItems((prev) => (prev.length > 0 ? prev : cached.menuItems));
+      setTableDoc((prev) => prev ?? (cached.table ?? null));
+      setUsingCachedMenu(true);
+    };
+
+    if (!isOnline) {
+      void hydrateFromCache();
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    const slowFallbackTimer = window.setTimeout(() => {
+      if (!liveLoadedRef.current) {
+        void hydrateFromCache();
+      }
+    }, 900);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(slowFallbackTimer);
+    };
+  }, [restaurantSlug, isOnline]);
+
+  useEffect(() => {
+    if (!restaurantSlug) return;
+    liveLoadedRef.current = false;
+    return subscribeRestaurantBySlug(restaurantSlug, (rest) => {
+      if (rest === null && !navigator.onLine && initialCached) {
+        return;
+      }
+      liveLoadedRef.current = true;
+      setUsingCachedMenu(false);
+      setRestaurant(rest);
+      if (rest && !localStorage.getItem(LANG_KEY)) {
+        setLang(rest.defaultLang || 'en');
+      }
+    });
+  }, [restaurantSlug, initialCached]);
+
+  useEffect(() => {
+    if (!restaurant?.id || restaurant.status !== 'active') return;
+    const u1 = subscribeCategories(restaurant.id, setCategories);
+    const u2 = subscribeMenuItems(restaurant.id, setMenuItems);
+    const u3 = subscribeTableByLabel(restaurant.id, tableLabel.toUpperCase(), setTableDoc);
+    return () => {
+      u1();
+      u2();
+      u3();
+    };
+  }, [restaurant?.id, restaurant?.status, tableLabel]);
+
+  useEffect(() => {
+    if (!restaurantSlug || !restaurant || restaurant.status !== 'active') return;
+    if (categories.length === 0 && menuItems.length === 0) return;
+    void writeCustomerMenuCache(
+      restaurantSlug,
+      {
+        restaurant,
+        categories,
+        menuItems,
+        table: tableDoc,
+      },
+      window.location.pathname
+    );
+  }, [restaurantSlug, restaurant, categories, menuItems, tableDoc]);
+
+  useEffect(() => {
+    if (!restaurant?.id || restaurant.status !== 'active' || !firebaseUser?.uid) return;
+    return subscribeCustomerOrders(restaurant.id, firebaseUser.uid, (orders) => {
+      setSessionOrders(
+        orders.filter((o) => o.tableLabel === tableLabel.toUpperCase() && o.status !== 'completed')
+      );
+    });
+  }, [restaurant?.id, restaurant?.status, firebaseUser?.uid, tableLabel]);
+
+  const visibleCategories = useMemo(
+    () => categories.filter((c) => c.visible),
+    [categories]
+  );
+
+  useEffect(() => {
+    if (visibleCategories.length > 0 && activeCatId === 'all') {
+      setActiveCatId(visibleCategories[0].id);
+    }
+  }, [visibleCategories, activeCatId]);
+
+  const activeCategory = useMemo(
+    () => visibleCategories.find((c) => c.id === activeCatId),
+    [visibleCategories, activeCatId]
+  );
+
+  const filteredItems = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return menuItems.filter((item) => {
+      if (q) {
+        return (
+          item.nameEn.toLowerCase().includes(q) ||
+          item.nameUr.toLowerCase().includes(q) ||
+          item.descriptionEn.toLowerCase().includes(q)
+        );
+      }
+      if (!activeCategory) return true;
+      if (activeCategory.nameEn.toLowerCase() === 'popular') {
+        return item.popular;
+      }
+      return item.categoryId === activeCategory.id;
+    });
+  }, [menuItems, search, activeCategory]);
+
+  const firstPopularId = useMemo(
+    () => filteredItems.find((i) => i.popular && i.available)?.id ?? null,
+    [filteredItems]
+  );
+
+  const isOrderingPaused =
+    restaurant !== undefined &&
+    restaurant !== null &&
+    (restaurant.status !== 'active' || !restaurant.orderingEnabled);
+
+  const addDirectItem = (item: MenuItem) => {
+    if (!item.available || isOrderingPaused) return;
+    if (item.variants.length > 0 || item.addons.length > 0) {
+      setOptionItem(item);
+      setSelectedVariant(item.variants[0]?.name || '');
+      setSelectedAddons([]);
+      setItemNote('');
+      return;
+    }
+    const key = item.id;
+    setCart((prev) => {
+      const idx = prev.findIndex((c) => c.key === key);
+      if (idx >= 0) {
+        const next = [...prev];
+        next[idx] = { ...next[idx], qty: next[idx].qty + 1 };
+        return next;
+      }
+      return [
+        ...prev,
+        {
+          key,
+          menuItemId: item.id,
+          nameEn: item.nameEn,
+          nameUr: item.nameUr,
+          unitPrice: item.price,
+          qty: 1,
+          addons: [],
+        },
+      ];
+    });
+  };
+
+  const confirmCustomItem = () => {
+    if (!optionItem) return;
+    const variantDelta =
+      optionItem.variants.find((v) => v.name === selectedVariant)?.priceDelta ?? 0;
+    const addonsTotal = selectedAddons.reduce(
+      (s, aName) => s + (optionItem.addons.find((a) => a.name === aName)?.price ?? 0),
+      0
+    );
+    const unitPrice = optionItem.price + variantDelta + addonsTotal;
+    const key = `${optionItem.id}__${selectedVariant}__${selectedAddons.slice().sort().join(',')}__${itemNote.trim()}`;
+
+    setCart((prev) => {
+      const idx = prev.findIndex((c) => c.key === key);
+      if (idx >= 0) {
+        const next = [...prev];
+        next[idx] = { ...next[idx], qty: next[idx].qty + 1 };
+        return next;
+      }
+      return [
+        ...prev,
+        {
+          key,
+          menuItemId: optionItem.id,
+          nameEn: optionItem.nameEn,
+          nameUr: optionItem.nameUr,
+          unitPrice,
+          qty: 1,
+          variant: selectedVariant || undefined,
+          addons: selectedAddons,
+          note: itemNote.trim() || undefined,
+        },
+      ];
+    });
+    setOptionItem(null);
+  };
+
+  const updateCartQty = (key: string, delta: number) => {
+    setCart((prev) =>
+      prev
+        .map((c) => (c.key === key ? { ...c, qty: c.qty + delta } : c))
+        .filter((c) => c.qty > 0)
+    );
+  };
+
+  const simpleQtyForItem = (itemId: string): number =>
+    cart.filter((c) => c.menuItemId === itemId).reduce((s, c) => s + c.qty, 0);
+
+  const totals = useMemo(() => {
+    return calculateOrderTotals(
+      cart.map((c) => ({ price: c.unitPrice, qty: c.qty })),
+      restaurant?.taxRate ?? 16,
+      restaurant?.serviceChargePercent ?? 0,
+      0
+    );
+  }, [cart, restaurant?.taxRate, restaurant?.serviceChargePercent]);
+
+  const totalCount = useMemo(() => cart.reduce((s, c) => s + c.qty, 0), [cart]);
+
+  const handlePlaceOrder = async () => {
+    if (!restaurant || restaurant.status !== 'active' || cart.length === 0 || submitting) return;
+    if (!isOnline) {
+      setSubmitError(t(lang, 'offlineOrderBlocked'));
+      return;
+    }
+    setSubmitError(null);
+    setSubmitting(true);
+    try {
+      const user = await ensureAnonymousCustomer();
+      if (!user) {
+        throw new Error(
+          'Unable to start an anonymous table session. Enable Anonymous Sign-In in Firebase Console.'
+        );
+      }
+      const resolvedTableId = tableDoc?.id || `${restaurant.id}_${tableLabel.toUpperCase()}`;
+      const orderId = await placeOrder({
+        restaurantId: restaurant.id,
+        tableId: resolvedTableId,
+        tableLabel: tableLabel.toUpperCase(),
+        sessionId,
+        items: cart.map((c) => ({
+          menuItemId: c.menuItemId,
+          nameEn: c.nameEn,
+          nameUr: c.nameUr,
+          price: c.unitPrice,
+          qty: c.qty,
+          ...(c.variant ? { variant: c.variant } : {}),
+          ...(c.addons.length > 0 ? { addons: c.addons } : {}),
+          ...(c.note ? { note: c.note } : {}),
+        })),
+        kitchenNote,
+        source: 'qr',
+      });
+      setCart([]);
+      setKitchenNote('');
+      setCartOpen(false);
+      navigate(`/m/${restaurantSlug}/${tableLabel.toUpperCase()}/order/${orderId}`);
+    } catch (err) {
+      setSubmitError(err instanceof Error ? err.message : 'Could not place order.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  if (restaurant === undefined) {
+    return (
+      <div className="min-h-dvh bg-cream text-ink container-customer py-6 space-y-6">
+        <div className="h-16 border border-hairline rounded-[6px] skeleton-shimmer" />
+        <div className="h-11 border border-hairline rounded-[6px] skeleton-shimmer" />
+        <div className="grid grid-cols-1 gap-4">
+          {[1, 2, 3, 4].map((n) => (
+            <div key={n} className="h-24 border border-hairline rounded-[6px] skeleton-shimmer" />
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  if (restaurant === null) {
+    return (
+      <div className="min-h-dvh bg-cream text-ink flex items-center justify-center">
+        <div className="container-customer py-8">
+          <div className="bg-card border border-hairline rounded-[6px] p-6 space-y-4 text-center">
+            <div className="flex justify-center">
+              <BrandLogo />
+            </div>
+            <h1 className="font-display text-xl font-semibold text-ink pt-2">
+              Restaurant menu not found
+            </h1>
+            <p className="text-sm text-muted">
+              No branch matches “{restaurantSlug}”, or the demo database has not been seeded yet.
+            </p>
+            <button
+              type="button"
+              onClick={() => navigate(-1)}
+              className="btn-secondary w-full sm:w-auto"
+            >
+              Go back
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (restaurant.status === 'suspended' || restaurant.status === 'paused') {
+    return (
+      <div className="min-h-dvh bg-cream text-ink flex flex-col">
+        <OfflineBanner message={t(lang, 'offlineNotice')} />
+        <main className="flex-1 flex items-center justify-center">
+          <div className="container-customer py-8">
+            <div className="bg-card border border-hairline rounded-[6px] p-6 sm:p-8 space-y-4 text-center">
+              <div className="flex justify-center">
+                <BrandLogo
+                  title={restaurant.name}
+                  tagline={restaurant.city}
+                  logoUrl={restaurant.logoUrl}
+                />
+              </div>
+              <div className="pt-2 border-t border-dashed border-hairline space-y-2">
+                <h1 className="font-display text-xl font-semibold text-ink">
+                  This menu is temporarily unavailable.
+                </h1>
+                <p className="text-sm text-muted">
+                  Online QR ordering for {restaurant.name} is currently suspended. Please speak with a member of staff for assistance.
+                </p>
+              </div>
+            </div>
+          </div>
+        </main>
+        <CreditLine prefix="Powered by OrderWala" className="border-t border-hairline" />
+      </div>
+    );
+  }
+
+  const isRtl = lang === 'ur';
+
+  return (
+    <div dir={isRtl ? 'rtl' : 'ltr'} className="min-h-dvh bg-cream text-ink pb-28">
+      <OfflineBanner
+        message={usingCachedMenu ? t(lang, 'offlineCachedMenu') : t(lang, 'offlineNotice')}
+      />
+
+      {/* Header */}
+      <header
+        className="bg-card border-b border-hairline"
+        style={{ paddingTop: 'env(safe-area-inset-top)' }}
+      >
+        <div className="container-customer py-4 space-y-3">
+          <div className="flex items-start justify-between gap-2">
+            <BrandLogo
+              title={restaurant.name}
+              tagline={t(lang, 'brandTagline')}
+              logoUrl={restaurant.logoUrl}
+            />
+            <div className="flex items-center gap-2 shrink-0">
+              <span className="min-h-[44px] px-3 py-2 border border-forest bg-forest text-white rounded-[6px] text-xs font-medium tabular-nums whitespace-nowrap inline-flex items-center">
+                {t(lang, 'tableLabel')} {tableLabel.toUpperCase()}
+              </span>
+              <button
+                type="button"
+                onClick={() => setLang((l) => (l === 'en' ? 'ur' : 'en'))}
+                className="btn-secondary px-3 text-xs"
+                aria-label="Toggle language"
+              >
+                <Globe className="w-4 h-4 shrink-0" />
+                {lang === 'en' ? 'اردو' : 'EN'}
+              </button>
+              <button
+                type="button"
+                onClick={toggleDark}
+                aria-label={dark ? 'Light mode' : 'Dark mode'}
+                className="btn-secondary min-w-[44px] px-0"
+              >
+                {dark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+              </button>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
+            <span className="inline-flex items-center gap-1">
+              <MapPin className="w-4 h-4 shrink-0" />
+              {restaurant.address}, {restaurant.city}
+            </span>
+            <span aria-hidden="true">·</span>
+            <span className="inline-flex items-center gap-1 tabular-nums">
+              <Star className="w-4 h-4 text-forest dark:text-kiwi shrink-0" />
+              {restaurant.ratingAvg?.toFixed(1) || '4.8'} ({restaurant.ratingCount || 420})
+            </span>
+            <span aria-hidden="true">·</span>
+            <span className="inline-flex items-center gap-1 tabular-nums">
+              <Clock className="w-4 h-4 shrink-0" />
+              {restaurant.openingHours}
+            </span>
+          </div>
+        </div>
+      </header>
+
+      {/* Active Order Strip if customer already placed an order */}
+      {sessionOrders.length > 0 && (
+        <div className="bg-card border-b border-hairline">
+          <div className="container-customer py-3 flex items-center justify-between gap-3">
+            <div className="text-xs text-ink flex items-center gap-2 min-w-0">
+              <span className="w-2 h-2 rounded-full bg-kiwi shrink-0" />
+              <span className="truncate">
+                {t(lang, 'tableSessionOrders')}: <strong className="tabular-nums">#{sessionOrders[0].orderNumber}</strong> ({sessionOrders[0].status})
+              </span>
+            </div>
+            <Link
+              to={`/m/${restaurantSlug}/${tableLabel.toUpperCase()}/order/${sessionOrders[0].id}`}
+              className="text-xs font-semibold text-forest dark:text-kiwi underline underline-offset-4 whitespace-nowrap shrink-0"
+            >
+              {t(lang, 'openActiveOrder')}
+            </Link>
+          </div>
+        </div>
+      )}
+
+      {/* Paused Banner */}
+      {isOrderingPaused && (
+        <div className="container-customer pt-4">
+          <div className="bg-tomato/10 border border-tomato rounded-[6px] p-4 flex items-start gap-3">
+            <AlertCircle className="w-5 h-5 text-tomato shrink-0 mt-0.5" />
+            <div className="space-y-1">
+              <h2 className="font-display font-semibold text-base text-ink">
+                {t(lang, 'pausedTitle')}
+              </h2>
+              <p className="text-sm text-muted">{t(lang, 'pausedBody')}</p>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {providerWarning && (
+        <div className="container-customer pt-4">
+          <div className="bg-tomato/10 border border-tomato rounded-[6px] p-3 text-xs text-ink">
+            {providerWarning}
+          </div>
+        </div>
+      )}
+
+      {/* Page Title Row (consistent title + primary control position) */}
+      <div className="container-customer pt-6 space-y-4">
+        <div className="flex flex-col gap-3">
+          <h1 className="font-display text-2xl font-semibold text-ink">
+            {t(lang, 'menuTitle')}
+          </h1>
+          <div className="relative w-full">
+            <Search className="w-4 h-4 text-muted absolute start-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder={t(lang, 'searchPlaceholder')}
+              aria-label={t(lang, 'searchPlaceholder')}
+              className="input-field bg-card ps-9 pe-11"
+            />
+            {search && (
+              <button
+                type="button"
+                onClick={() => setSearch('')}
+                aria-label={t(lang, 'clearSearch')}
+                className="absolute end-0 top-1/2 -translate-y-1/2 min-h-[44px] min-w-[44px] inline-flex items-center justify-center text-muted hover:text-ink btn-press"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Sticky Category Underline Tabs */}
+      {!search && (
+        <div className="sticky top-0 z-20 bg-cream/95 backdrop-blur-sm border-b border-hairline mt-4">
+          <nav
+            aria-label="Menu categories"
+            className="container-customer flex items-center gap-6 overflow-x-auto"
+          >
+            {visibleCategories.map((cat) => {
+              const active = cat.id === activeCatId;
+              return (
+                <button
+                  key={cat.id}
+                  type="button"
+                  onClick={() => setActiveCatId(cat.id)}
+                  className={`relative min-h-[44px] py-3 text-sm font-medium whitespace-nowrap shrink-0 transition-colors focus-visible:outline-2 focus-visible:outline-forest ${
+                    active ? 'text-ink font-semibold' : 'text-muted hover:text-ink'
+                  }`}
+                >
+                  <span>{lang === 'ur' && cat.nameUr ? cat.nameUr : cat.nameEn}</span>
+                  {active && (
+                    <motion.span
+                      layoutId="customer-cat-underline"
+                      transition={
+                        reduced
+                          ? { duration: 0 }
+                          : { type: 'spring', stiffness: 460, damping: 36 }
+                      }
+                      className="absolute bottom-0 inset-x-0 h-0.5 bg-forest dark:bg-sunshine"
+                      aria-hidden="true"
+                    />
+                  )}
+                </button>
+              );
+            })}
+          </nav>
+        </div>
+      )}
+
+      {/* Printed Menu Cards */}
+      <main className="container-customer py-6">
+        {filteredItems.length === 0 ? (
+          <div className="bg-card border border-hairline rounded-[6px] p-8 text-center space-y-3">
+            <p className="text-sm text-muted">{t(lang, 'noSearchMatches')}</p>
+            {search && (
+              <button
+                type="button"
+                onClick={() => setSearch('')}
+                className="btn-secondary"
+              >
+                {t(lang, 'clearSearch')}
+              </button>
+            )}
+          </div>
+        ) : (
+          <motion.div layout className="grid grid-cols-1 gap-4 items-stretch">
+            <AnimatePresence mode="popLayout">
+              {filteredItems.map((item, idx) => {
+                const qty = simpleQtyForItem(item.id);
+                const isHighlightedFav = item.id === firstPopularId;
+                const simpleCartEntry =
+                  item.variants.length === 0 && item.addons.length === 0
+                    ? cart.find((c) => c.key === item.id)
+                    : undefined;
+
+                return (
+                  <motion.article
+                    key={item.id}
+                    layout="position"
+                    initial={reduced ? false : { opacity: 0, y: 8 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={reduced ? undefined : { opacity: 0, scale: 0.98 }}
+                    transition={{
+                      duration: reduced ? 0 : 0.2,
+                      delay: reduced ? 0 : Math.min(idx, 9) * 0.03,
+                      ease: EASE_OUT,
+                    }}
+                    className={`h-full bg-card border border-hairline rounded-[6px] p-4 flex gap-3 justify-between transition-opacity ${
+                      !item.available ? 'opacity-50' : ''
+                    }`}
+                  >
+                    {item.imageUrl && (
+                      <img
+                        src={item.imageUrl}
+                        alt={lang === 'ur' && item.nameUr ? item.nameUr : item.nameEn}
+                        referrerPolicy="no-referrer"
+                        className="w-16 h-16 rounded-[6px] object-cover border border-hairline shrink-0"
+                      />
+                    )}
+                    <div className="flex-1 min-w-0 flex flex-col justify-between gap-3">
+                      <div className="space-y-1">
+                        <div className="flex items-baseline">
+                          <h2 className="font-display font-semibold text-base text-ink truncate">
+                            {lang === 'ur' && item.nameUr ? item.nameUr : item.nameEn}
+                          </h2>
+                          <span className="dotted-leader" aria-hidden="true" />
+                          <span className="font-semibold text-sm sm:text-base text-ink tabular-nums shrink-0 text-end">
+                            {formatRs(item.price)}
+                          </span>
+                        </div>
+
+                        <p className="text-xs text-muted leading-relaxed line-clamp-2">
+                          {lang === 'ur' && item.descriptionUr ? item.descriptionUr : item.descriptionEn}
+                        </p>
+                      </div>
+
+                      <div className="flex items-center justify-between gap-3 pt-1">
+                        <div className="text-xs min-w-0">
+                          {item.popular && (
+                            <span
+                              className={
+                                isHighlightedFav
+                                  ? 'bg-sunshine text-forest italic font-medium px-2 py-1 rounded-[4px] inline-block'
+                                  : 'italic text-forest dark:text-kiwi font-medium'
+                              }
+                            >
+                              {t(lang, 'houseFavourite')}
+                            </span>
+                          )}
+                        </div>
+
+                        <AnimatePresence mode="wait" initial={false}>
+                          {!item.available || isOrderingPaused ? (
+                            <motion.button
+                              key="disabled"
+                              type="button"
+                              disabled
+                              className="btn-secondary text-xs cursor-not-allowed shrink-0"
+                            >
+                              {!item.available ? t(lang, 'unavailable') : t(lang, 'pausedTitle')}
+                            </motion.button>
+                          ) : simpleCartEntry ? (
+                            <motion.div
+                              key="stepper"
+                              initial={reduced ? false : { opacity: 0, scale: 0.94 }}
+                              animate={{ opacity: 1, scale: 1 }}
+                              exit={reduced ? undefined : { opacity: 0, scale: 0.94 }}
+                              transition={{ duration: reduced ? 0 : 0.14, ease: EASE_OUT }}
+                              className="inline-flex items-center border border-forest rounded-[6px] overflow-hidden shrink-0"
+                            >
+                              <button
+                                type="button"
+                                onClick={() => updateCartQty(simpleCartEntry.key, -1)}
+                                aria-label="Decrease quantity"
+                                className="min-h-[44px] min-w-[44px] flex items-center justify-center text-ink hover:bg-cream btn-press"
+                              >
+                                <Minus className="w-4 h-4" />
+                              </button>
+                              <span className="px-2.5 text-sm font-semibold tabular-nums">
+                                {simpleCartEntry.qty}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => updateCartQty(simpleCartEntry.key, 1)}
+                                aria-label="Increase quantity"
+                                className="min-h-[44px] min-w-[44px] flex items-center justify-center text-ink hover:bg-cream btn-press"
+                              >
+                                <Plus className="w-4 h-4" />
+                              </button>
+                            </motion.div>
+                          ) : (
+                            <motion.button
+                              key="add"
+                              initial={reduced ? false : { opacity: 0, scale: 0.94 }}
+                              animate={{ opacity: 1, scale: 1 }}
+                              exit={reduced ? undefined : { opacity: 0, scale: 0.94 }}
+                              transition={{ duration: reduced ? 0 : 0.14, ease: EASE_OUT }}
+                              type="button"
+                              onClick={() => addDirectItem(item)}
+                              className="btn-secondary bg-cream text-xs font-semibold hover:border-carrot hover:bg-carrot/10 shrink-0"
+                            >
+                              {qty > 0 ? `${t(lang, 'add')} (${qty})` : t(lang, 'add')}
+                            </motion.button>
+                          )}
+                        </AnimatePresence>
+                      </div>
+                    </div>
+                  </motion.article>
+                );
+              })}
+            </AnimatePresence>
+          </motion.div>
+        )}
+      </main>
+
+      <div className="container-customer mt-6 border-t border-hairline">
+        <CreditLine prefix="Powered by OrderWala" />
+      </div>
+
+      {/* Sticky Bottom Cart Bar */}
+      <AnimatePresence>
+        {totalCount > 0 && !isOrderingPaused && (
+          <motion.div
+            initial={reduced ? false : { opacity: 0, y: 56 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={reduced ? undefined : { opacity: 0, y: 56 }}
+            transition={{ duration: reduced ? 0 : 0.22, ease: EASE_OUT }}
+            className="fixed bottom-0 inset-x-0 z-30 bg-card border-t border-hairline pt-3"
+            style={{ paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))' }}
+          >
+            <div className="container-customer flex items-center justify-between gap-4">
+              <div className="flex items-center gap-3 min-w-0">
+                <motion.div
+                  key={totalCount}
+                  initial={reduced ? false : { scale: 1.15 }}
+                  animate={{ scale: 1 }}
+                  transition={{ duration: reduced ? 0 : 0.2, ease: EASE_OUT }}
+                  className="shrink-0"
+                >
+                  <ShoppingBag className="w-5 h-5 text-forest dark:text-kiwi" />
+                </motion.div>
+                <div className="text-sm truncate">
+                  <span className="font-semibold tabular-nums">{totalCount}</span>{' '}
+                  <span className="text-muted">
+                    {totalCount === 1 ? t(lang, 'itemSingle') : t(lang, 'itemsCount')}
+                  </span>
+                  <span className="mx-2 text-muted" aria-hidden="true">
+                    ·
+                  </span>
+                  <motion.span
+                    key={totals.total}
+                    initial={reduced ? false : { opacity: 0.7, scale: 0.96 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    transition={{ duration: reduced ? 0 : 0.18 }}
+                    className="inline-block font-display font-semibold text-base text-carrot tabular-nums"
+                  >
+                    {formatRs(totals.total)}
+                  </motion.span>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCartOpen(true)}
+                className="btn-primary font-semibold whitespace-nowrap shrink-0"
+              >
+                {t(lang, 'viewOrder')}
+              </button>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Variant & Add-on Sheet */}
+      <BottomSheetModal
+        open={Boolean(optionItem)}
+        onClose={() => setOptionItem(null)}
+        ariaLabel={optionItem ? (lang === 'ur' && optionItem.nameUr ? optionItem.nameUr : optionItem.nameEn) : 'Dish options'}
+        maxWidthClass="sm:max-w-[480px]"
+      >
+        {optionItem && (
+          <div dir={isRtl ? 'rtl' : 'ltr'} className="flex flex-col max-h-[88dvh]">
+            <div className="px-4 pt-2 pb-3 border-b border-dashed border-hairline flex items-start justify-between gap-3 shrink-0">
+              <div>
+                <h3 className="font-display text-lg font-semibold text-ink">
+                  {lang === 'ur' && optionItem.nameUr ? optionItem.nameUr : optionItem.nameEn}
+                </h3>
+                <p className="text-xs text-muted tabular-nums">{formatRs(optionItem.price)}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setOptionItem(null)}
+                aria-label="Close options"
+                className="min-h-[44px] min-w-[44px] flex items-center justify-center text-muted hover:text-ink btn-press"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="px-4 py-4 space-y-4 overflow-y-auto flex-1">
+              {optionItem.variants.length > 0 && (
+                <div className="space-y-2">
+                  <div className="text-xs font-semibold text-ink">{t(lang, 'selectOptions')}</div>
+                  <div className="space-y-2">
+                    {optionItem.variants.map((v) => (
+                      <label
+                        key={v.name}
+                        className={`min-h-[44px] px-3 py-2 border rounded-[6px] flex items-center justify-between cursor-pointer text-sm ${
+                          selectedVariant === v.name
+                            ? 'border-forest bg-cream font-medium'
+                            : 'border-hairline'
+                        }`}
+                      >
+                        <span className="flex items-center gap-2">
+                          <input
+                            type="radio"
+                            name="variant"
+                            checked={selectedVariant === v.name}
+                            onChange={() => setSelectedVariant(v.name)}
+                          />
+                          {v.name}
+                        </span>
+                        <span className="tabular-nums text-xs text-muted text-end">
+                          {v.priceDelta > 0 ? `+${formatRs(v.priceDelta)}` : 'Included'}
+                        </span>
+                      </label>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {optionItem.addons.length > 0 && (
+                <div className="space-y-2">
+                  <div className="text-xs font-semibold text-ink">{t(lang, 'addonsLabel')}</div>
+                  <div className="space-y-2">
+                    {optionItem.addons.map((a) => {
+                      const checked = selectedAddons.includes(a.name);
+                      return (
+                        <label
+                          key={a.name}
+                          className="min-h-[44px] px-3 py-2 border border-hairline rounded-[6px] flex items-center justify-between cursor-pointer text-sm"
+                        >
+                          <span className="flex items-center gap-2">
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() =>
+                                setSelectedAddons((prev) =>
+                                  checked ? prev.filter((x) => x !== a.name) : [...prev, a.name]
+                                )
+                              }
+                            />
+                            {a.name}
+                          </span>
+                          <span className="tabular-nums text-xs text-muted text-end">
+                            +{formatRs(a.price)}
+                          </span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              <div className="space-y-1">
+                <label htmlFor="dish-note" className="block text-xs font-semibold text-ink">
+                  {t(lang, 'itemNoteLabel')}
+                </label>
+                <input
+                  id="dish-note"
+                  type="text"
+                  maxLength={140}
+                  value={itemNote}
+                  onChange={(e) => setItemNote(e.target.value)}
+                  placeholder="e.g. Less oil, no onion"
+                  className="input-field"
+                />
+              </div>
+            </div>
+
+            <div
+              className="px-4 pt-3 border-t border-hairline bg-card shrink-0"
+              style={{ paddingBottom: 'max(1rem, env(safe-area-inset-bottom))' }}
+            >
+              <button type="button" onClick={confirmCustomItem} className="btn-primary w-full font-semibold">
+                {t(lang, 'addToOrder')}
+              </button>
+            </div>
+          </div>
+        )}
+      </BottomSheetModal>
+
+      {/* Bottom Sheet Cart Drawer */}
+      <BottomSheetModal
+        open={cartOpen}
+        onClose={() => setCartOpen(false)}
+        ariaLabel={t(lang, 'yourOrder')}
+        maxWidthClass="sm:max-w-[480px]"
+      >
+        <div dir={isRtl ? 'rtl' : 'ltr'} className="flex flex-col max-h-[88dvh]">
+          <div className="px-4 pt-2 pb-3 flex items-center justify-between border-b border-dashed border-hairline shrink-0">
+            <div>
+              <h2 className="font-display text-xl font-semibold text-ink">
+                {t(lang, 'yourOrder')}
+              </h2>
+              <p className="text-xs text-muted">
+                {t(lang, 'tableLabel')} {tableLabel.toUpperCase()} · {restaurant.name}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setCartOpen(false)}
+              aria-label="Close order sheet"
+              className="min-h-[44px] min-w-[44px] flex items-center justify-center text-muted hover:text-ink btn-press"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+
+          {cart.length === 0 ? (
+            <div className="p-8 text-center space-y-2">
+              <p className="font-medium text-sm text-ink">{t(lang, 'emptyCartTitle')}</p>
+              <p className="text-xs text-muted">{t(lang, 'emptyCartBody')}</p>
+            </div>
+          ) : (
+            <>
+              <div className="px-4 py-4 space-y-4 overflow-y-auto flex-1">
+                <ul className="space-y-3">
+                  {cart.map((entry) => (
+                    <li
+                      key={entry.key}
+                      className="flex items-center justify-between gap-3 text-sm pb-2 border-b border-dotted border-hairline"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="font-medium text-ink truncate">
+                          {lang === 'ur' && entry.nameUr ? entry.nameUr : entry.nameEn}
+                          {entry.variant ? ` (${entry.variant})` : ''}
+                        </div>
+                        {entry.addons.length > 0 && (
+                          <div className="text-xs text-muted">+ {entry.addons.join(', ')}</div>
+                        )}
+                        {entry.note && (
+                          <div className="text-xs italic text-muted">{entry.note}</div>
+                        )}
+                        <div className="text-xs text-muted tabular-nums">
+                          {formatRs(entry.unitPrice * entry.qty)}
+                        </div>
+                      </div>
+
+                      <div className="inline-flex items-center border border-hairline rounded-[6px] shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => updateCartQty(entry.key, -1)}
+                          aria-label="Remove one"
+                          className="min-h-[44px] min-w-[44px] flex items-center justify-center hover:bg-cream btn-press"
+                        >
+                          <Minus className="w-4 h-4" />
+                        </button>
+                        <span className="px-2.5 text-sm font-semibold tabular-nums">{entry.qty}</span>
+                        <button
+                          type="button"
+                          onClick={() => updateCartQty(entry.key, 1)}
+                          aria-label="Add one"
+                          className="min-h-[44px] min-w-[44px] flex items-center justify-center hover:bg-cream btn-press"
+                        >
+                          <Plus className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+
+                <div className="space-y-1">
+                  <label htmlFor="kitchen-note" className="block text-xs font-medium text-ink">
+                    {t(lang, 'kitchenNoteLabel')}
+                  </label>
+                  <textarea
+                    id="kitchen-note"
+                    rows={2}
+                    maxLength={250}
+                    value={kitchenNote}
+                    onChange={(e) => setKitchenNote(e.target.value)}
+                    placeholder={t(lang, 'kitchenNotePlaceholder')}
+                    className="input-field py-2"
+                  />
+                  <div className="text-xs text-muted text-end tabular-nums">
+                    {kitchenNote.length}/250
+                  </div>
+                </div>
+
+                <div className="pt-3 receipt-dashed space-y-2 text-sm">
+                  <div className="flex justify-between text-muted">
+                    <span>{t(lang, 'subtotal')}</span>
+                    <span className="tabular-nums text-end">{formatRs(totals.subtotal)}</span>
+                  </div>
+                  <div className="flex justify-between text-muted">
+                    <span>
+                      {t(lang, 'salesTax')} ({restaurant.taxRate}%)
+                    </span>
+                    <span className="tabular-nums text-end">{formatRs(totals.tax)}</span>
+                  </div>
+                  {totals.serviceCharge > 0 && (
+                    <div className="flex justify-between text-muted">
+                      <span>
+                        {t(lang, 'serviceCharge')} ({restaurant.serviceChargePercent}%)
+                      </span>
+                      <span className="tabular-nums text-end">{formatRs(totals.serviceCharge)}</span>
+                    </div>
+                  )}
+                  <div className="pt-2 receipt-dashed flex items-baseline justify-between font-display font-semibold">
+                    <span className="text-base text-ink">{t(lang, 'total')}</span>
+                    <span className="text-xl text-carrot tabular-nums text-end">
+                      {formatRs(totals.total)}
+                    </span>
+                  </div>
+                </div>
+
+                {submitError && (
+                  <div role="alert" className="border border-tomato bg-tomato/10 rounded-[6px] p-3 text-xs text-ink">
+                    {submitError}
+                  </div>
+                )}
+              </div>
+
+              <div
+                className="px-4 pt-3 border-t border-hairline bg-card space-y-2 shrink-0"
+                style={{ paddingBottom: 'max(1rem, env(safe-area-inset-bottom))' }}
+              >
+                <button
+                  type="button"
+                  disabled={submitting}
+                  onClick={() => void handlePlaceOrder()}
+                  className="btn-primary w-full font-semibold"
+                >
+                  {submitting ? t(lang, 'placingOrder') : t(lang, 'placeOrder')}
+                </button>
+                <p className="text-center text-xs text-muted">{t(lang, 'payAtRestaurant')}</p>
+              </div>
+            </>
+          )}
+        </div>
+      </BottomSheetModal>
+    </div>
+  );
+};

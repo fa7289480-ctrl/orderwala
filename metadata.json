@@ -1,0 +1,6 @@
+{
+  "name": "OrderWala",
+  "description": "OrderWala multi-tenant restaurant SaaS and QR table-ordering platform for Pakistani restaurants with Customer, Kitchen, Waiter, Admin, and Super Admin views.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

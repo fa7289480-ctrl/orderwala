@@ -1,0 +1,319 @@
+{
+  "entities": {
+    "Restaurant": {
+      "title": "Restaurant",
+      "description": "Multi-tenant Pakistani restaurant branch configuration and public profile.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "slug": { "type": "string", "minLength": 2, "maxLength": 80, "pattern": "^[a-z0-9\\-]+$" },
+        "logoUrl": { "type": "string", "maxLength": 500 },
+        "address": { "type": "string", "minLength": 3, "maxLength": 200 },
+        "city": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "phone": { "type": "string", "maxLength": 30 },
+        "openingHours": { "type": "string", "minLength": 3, "maxLength": 80 },
+        "currency": { "type": "string", "enum": ["Rs"] },
+        "taxRate": { "type": "number" },
+        "serviceChargePercent": { "type": "number" },
+        "targetPrepTimeMin": { "type": "number" },
+        "receiptFooter": { "type": "string", "maxLength": 200 },
+        "orderingEnabled": { "type": "boolean" },
+        "ratingsEnabled": { "type": "boolean" },
+        "defaultLang": { "type": "string", "enum": ["en", "ur"] },
+        "allowWaiterDiscount": { "type": "boolean" },
+        "planId": { "type": "string", "minLength": 2, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "status": { "type": "string", "enum": ["active", "paused", "suspended"] },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ratingAvg": { "type": "number" },
+        "ratingCount": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "name",
+        "slug",
+        "address",
+        "city",
+        "openingHours",
+        "currency",
+        "taxRate",
+        "serviceChargePercent",
+        "targetPrepTimeMin",
+        "orderingEnabled",
+        "ratingsEnabled",
+        "defaultLang",
+        "allowWaiterDiscount",
+        "planId",
+        "status",
+        "ownerUid",
+        "createdAt"
+      ]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Staff, owner, or platform super_admin account profile with RBAC role.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "email": { "type": "string", "minLength": 3, "maxLength": 150 },
+        "role": { "type": "string", "enum": ["super_admin", "owner", "waiter", "kitchen", "cashier"] },
+        "restaurantId": { "type": "string", "maxLength": 128 },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "name", "email", "role", "restaurantId", "active", "createdAt"]
+    },
+    "Category": {
+      "title": "Category",
+      "description": "Menu category per restaurant with English and Urdu labels.",
+      "type": "object",
+      "properties": {
+        "restaurantId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "nameEn": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "nameUr": { "type": "string", "maxLength": 80 },
+        "sortOrder": { "type": "number" },
+        "visible": { "type": "boolean" }
+      },
+      "required": ["restaurantId", "nameEn", "nameUr", "sortOrder", "visible"]
+    },
+    "MenuItem": {
+      "title": "MenuItem",
+      "description": "Dish item belonging to a restaurant and category.",
+      "type": "object",
+      "properties": {
+        "restaurantId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "categoryId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "nameEn": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "nameUr": { "type": "string", "maxLength": 100 },
+        "descriptionEn": { "type": "string", "maxLength": 220 },
+        "descriptionUr": { "type": "string", "maxLength": 220 },
+        "price": { "type": "number" },
+        "imageUrl": { "type": "string", "maxLength": 500 },
+        "popular": { "type": "boolean" },
+        "available": { "type": "boolean" },
+        "prepTimeMin": { "type": "number" },
+        "spiceLevel": { "type": "string", "enum": ["none", "mild", "medium", "hot"] },
+        "variants": { "type": "array" },
+        "addons": { "type": "array" },
+        "sortOrder": { "type": "number" }
+      },
+      "required": [
+        "restaurantId",
+        "categoryId",
+        "nameEn",
+        "nameUr",
+        "descriptionEn",
+        "descriptionUr",
+        "price",
+        "popular",
+        "available",
+        "prepTimeMin",
+        "spiceLevel",
+        "variants",
+        "addons",
+        "sortOrder"
+      ]
+    },
+    "DiningTable": {
+      "title": "DiningTable",
+      "description": "Physical table in a restaurant with QR link and occupancy status.",
+      "type": "object",
+      "properties": {
+        "restaurantId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "label": { "type": "string", "minLength": 1, "maxLength": 20, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "seats": { "type": "number" },
+        "status": { "type": "string", "enum": ["free", "occupied", "needs_bill"] },
+        "guests": { "type": "number" },
+        "seatedAt": { "type": "string", "format": "date-time" },
+        "activeSessionId": { "type": "string", "maxLength": 128 },
+        "qrUrl": { "type": "string", "maxLength": 300 }
+      },
+      "required": ["restaurantId", "label", "seats", "status", "guests", "activeSessionId", "qrUrl"]
+    },
+    "Order": {
+      "title": "Order",
+      "description": "Customer or waiter-created table order with server-verified timestamps and lifecycle status.",
+      "type": "object",
+      "properties": {
+        "restaurantId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "tableId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "tableLabel": { "type": "string", "minLength": 1, "maxLength": 20 },
+        "sessionId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "customerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "orderNumber": { "type": "number" },
+        "items": { "type": "array" },
+        "subtotal": { "type": "number" },
+        "tax": { "type": "number" },
+        "serviceCharge": { "type": "number" },
+        "discount": { "type": "number" },
+        "discountReason": { "type": "string", "maxLength": 160 },
+        "total": { "type": "number" },
+        "kitchenNote": { "type": "string", "maxLength": 250 },
+        "status": { "type": "string", "enum": ["received", "preparing", "ready", "served", "completed", "cancelled"] },
+        "paymentStatus": { "type": "string", "enum": ["unpaid", "paid"] },
+        "paymentMethod": { "type": "string", "enum": ["unpaid", "cash", "card", "jazzcash", "easypaisa"] },
+        "source": { "type": "string", "enum": ["qr", "waiter"] },
+        "cancelledBy": { "type": "string", "maxLength": 100 },
+        "cancelReason": { "type": "string", "maxLength": 200 },
+        "rating": { "type": "number" },
+        "ratingComment": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "restaurantId",
+        "tableId",
+        "tableLabel",
+        "sessionId",
+        "customerUid",
+        "orderNumber",
+        "items",
+        "subtotal",
+        "tax",
+        "serviceCharge",
+        "discount",
+        "total",
+        "kitchenNote",
+        "status",
+        "paymentStatus",
+        "paymentMethod",
+        "source",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "DailyCounter": {
+      "title": "DailyCounter",
+      "description": "Atomic daily sequential order counter per restaurant.",
+      "type": "object",
+      "properties": {
+        "restaurantId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "dateKey": { "type": "string", "minLength": 8, "maxLength": 16 },
+        "seq": { "type": "number" }
+      },
+      "required": ["restaurantId", "dateKey", "seq"]
+    },
+    "ServiceRequest": {
+      "title": "ServiceRequest",
+      "description": "Customer table call-waiter, water, or bill request.",
+      "type": "object",
+      "properties": {
+        "restaurantId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "tableId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "tableLabel": { "type": "string", "minLength": 1, "maxLength": 20 },
+        "sessionId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "customerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "type": { "type": "string", "enum": ["call_waiter", "request_bill", "water"] },
+        "status": { "type": "string", "enum": ["open", "done"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["restaurantId", "tableId", "tableLabel", "sessionId", "customerUid", "type", "status", "createdAt"]
+    },
+    "Plan": {
+      "title": "Plan",
+      "description": "SaaS subscription tier with monthly PKR pricing and feature limits.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "priceMonthly": { "type": "number" },
+        "features": { "type": "array" },
+        "maxTables": { "type": "number" },
+        "maxStaff": { "type": "number" },
+        "maxOrdersPerMonth": { "type": "number" },
+        "hasKitchenDisplay": { "type": "boolean" },
+        "hasWaiterDashboard": { "type": "boolean" },
+        "hasReports": { "type": "boolean" }
+      },
+      "required": [
+        "name",
+        "priceMonthly",
+        "features",
+        "maxTables",
+        "maxStaff",
+        "maxOrdersPerMonth",
+        "hasKitchenDisplay",
+        "hasWaiterDashboard",
+        "hasReports"
+      ]
+    },
+    "SubscriptionPayment": {
+      "title": "SubscriptionPayment",
+      "description": "Restaurant SaaS subscription invoice and payment record.",
+      "type": "object",
+      "properties": {
+        "restaurantId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "restaurantName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "planId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "planName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "amount": { "type": "number" },
+        "period": { "type": "string", "minLength": 4, "maxLength": 20 },
+        "status": { "type": "string", "enum": ["paid", "due", "overdue"] },
+        "dueDate": { "type": "string", "minLength": 4, "maxLength": 30 },
+        "paidAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["restaurantId", "restaurantName", "planId", "planName", "amount", "period", "status", "dueDate"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable operational audit trail for menu, order, staff, and platform changes.",
+      "type": "object",
+      "properties": {
+        "restaurantId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "actorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "actorName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "actorRole": { "type": "string", "minLength": 1, "maxLength": 30 },
+        "action": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "target": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "details": { "type": "string", "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["restaurantId", "actorUid", "actorName", "actorRole", "action", "target", "details", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/restaurants/{restaurantId}": {
+      "schema": { "$ref": "#/entities/Restaurant" },
+      "description": "Restaurant tenant profiles and configuration."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Staff, owner, and super_admin profiles with RBAC role assignments."
+    },
+    "/categories/{categoryId}": {
+      "schema": { "$ref": "#/entities/Category" },
+      "description": "Restaurant menu categories."
+    },
+    "/menuItems/{itemId}": {
+      "schema": { "$ref": "#/entities/MenuItem" },
+      "description": "Restaurant menu items with variants, add-ons, and availability."
+    },
+    "/tables/{tableId}": {
+      "schema": { "$ref": "#/entities/DiningTable" },
+      "description": "Restaurant dining tables and QR session status."
+    },
+    "/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/Order" },
+      "description": "Table orders across lifecycle states."
+    },
+    "/counters/{counterId}": {
+      "schema": { "$ref": "#/entities/DailyCounter" },
+      "description": "Daily sequential order number counters per restaurant."
+    },
+    "/serviceRequests/{requestId}": {
+      "schema": { "$ref": "#/entities/ServiceRequest" },
+      "description": "Customer waiter call and bill requests."
+    },
+    "/plans/{planId}": {
+      "schema": { "$ref": "#/entities/Plan" },
+      "description": "Platform SaaS plans."
+    },
+    "/subscriptions/{subId}": {
+      "schema": { "$ref": "#/entities/SubscriptionPayment" },
+      "description": "SaaS subscription billing and payment records."
+    },
+    "/auditLog/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Append-only audit trail."
+    }
+  }
+}
