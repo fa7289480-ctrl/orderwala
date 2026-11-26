@@ -12,7 +12,7 @@ export default defineConfig(() => {
       tailwindcss(),
       VitePWA({
         registerType: 'autoUpdate',
-        includeAssets: ['icon.svg', 'apple-touch-icon.png', 'offline.html', 'sw-menu-cache.js'],
+        includeAssets: ['icon.svg', 'apple-touch-icon.png', 'offline.html', 'sw-menu-cache.js', 'ads.txt'],
         manifest: {
           id: '/',
           name: 'OrderWala — Restaurant SaaS',
@@ -53,7 +53,7 @@ export default defineConfig(() => {
           importScripts: ['/sw-menu-cache.js'],
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
           navigateFallback: '/index.html',
-          navigateFallbackDenylist: [/^\/__/, /^\/api/],
+          navigateFallbackDenylist: [/^\/__/, /^\/api/, /^\/ads\.txt$/],
           runtimeCaching: [
             {
               urlPattern: ({ request }) => request.destination === 'image',
@@ -100,8 +100,7 @@ export default defineConfig(() => {
           ],
         },
         devOptions: {
-          enabled: true,
-          type: 'module',
+          enabled: false,
         },
       }),
       // Copies src/assets into dist/ so root-relative URLs like

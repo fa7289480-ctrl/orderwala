@@ -17,6 +17,7 @@ import {
   db,
   isTransientFirestoreOfflineError,
 } from '../lib/firebase';
+import { formatFirebaseAuthError } from '../lib/authErrors';
 import { handleFirestoreError, OperationType } from '../lib/firestoreError';
 import { DEMO_RESTAURANT_ID, isDatabaseSeeded, seedDemoDatabase } from '../services/seedService';
 import { restaurant } from '../lib/mock';
@@ -99,6 +100,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [connectionError, setConnectionError] = useState<string | null>(null);
   const [unassignedUid, setUnassignedUid] = useState<string | null>(null);
   const inFlightProfileLoads = useRef<Map<string, Promise<UserProfile | null>>>(new Map());
+  const inFlightAnonAuth = useRef<Promise<User | null> | null>(null);
 
   const loadUserProfile = useCallback(async (user: User): Promise<UserProfile | null> => {
     if (user.isAnonymous) {
@@ -135,16 +137,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             emailVerified: user.emailVerified,
             updatedAt: serverTimestamp(),
           }).catch(() => undefined);
-        }
-        if (data.role === 'super_admin' && data.active) {
-          try {
-            const seeded = await isDatabaseSeeded();
-            if (!seeded) {
-              await seedDemoDatabase();
-            }
-          } catch (err) {
-            console.error('Demo seed check failed:', err);
-          }
         }
         setProfile({ ...data, emailVerified: user.emailVerified });
         return { ...data, emailVerified: user.emailVerified };
@@ -227,7 +219,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const sendResetEmail = async (email: string): Promise<void> => {
-    await sendPasswordResetEmail(auth, email.trim());
+    try {
+      await sendPasswordResetEmail(auth, email.trim());
+    } catch (err) {
+      const authMsg = formatFirebaseAuthError(err, 'signin');
+      if (authMsg) throw new Error(authMsg);
+      throw err;
+    }
   };
 
   const resendVerificationEmail = async (): Promise<void> => {
@@ -237,23 +235,50 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     await sendEmailVerification(auth.currentUser);
   };
 
-  const ensureAnonymousCustomer = async (): Promise<User | null> => {
+  const ensureAnonymousCustomer = useCallback(async (): Promise<User | null> => {
     if (auth.currentUser) return auth.currentUser;
-    try {
-      const cred = await signInAnonymously(auth);
-      return cred.user;
-    } catch (err) {
-      const code = (err as { code?: string })?.code || '';
-      if (code === 'auth/operation-not-allowed' || code === 'auth/admin-restricted-operation') {
-        setProviderWarning(
-          'Anonymous sign-in is disabled in Firebase Console. Enable Authentication -> Sign-in method -> Anonymous so QR customers can place orders.'
-        );
+    if (inFlightAnonAuth.current) return inFlightAnonAuth.current;
+
+    const promise = (async (): Promise<User | null> => {
+      try {
+        if (typeof auth.authStateReady === 'function') {
+          await auth.authStateReady();
+        }
+        if (auth.currentUser) return auth.currentUser;
+        const cred = await signInAnonymously(auth);
+        setProviderWarning(null);
+        return cred.user;
+      } catch (err) {
+        const code = (err as { code?: string })?.code || '';
+        if (code === 'auth/operation-not-allowed' || code === 'auth/admin-restricted-operation') {
+          setProviderWarning(
+            'Anonymous sign-in is disabled in Firebase Console. Enable Authentication -> Sign-in method -> Anonymous so QR customers can place orders.'
+          );
+        } else if (code === 'auth/network-request-failed') {
+          setProviderWarning(
+            'Network error starting guest session. Check mobile internet connection and try again.'
+          );
+        } else if (code === 'auth/web-storage-unsupported') {
+          setProviderWarning(
+            'Browser storage is blocked in this in-app browser. Open this link in Chrome or Safari to place an order.'
+          );
+        } else if (code) {
+          setProviderWarning(`Guest session failed (${code}). Try opening in Chrome or Safari.`);
+        }
+        return null;
+      } finally {
+        inFlightAnonAuth.current = null;
       }
-      return null;
-    }
-  };
+    })();
+
+    inFlightAnonAuth.current = promise;
+    return promise;
+  }, []);
 
   const provisionDemoStaff = async (): Promise<string> => {
+    if (import.meta.env.VITE_SHOW_DEMO_TOOLS !== 'true') {
+      throw new Error('Demo seeding is disabled when VITE_SHOW_DEMO_TOOLS is not enabled.');
+    }
     const seeded = await isDatabaseSeeded();
     if (!seeded) {
       await seedDemoDatabase();

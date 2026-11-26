@@ -2,7 +2,9 @@ import React, { Suspense, lazy, useEffect, useMemo, useState } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
   CheckCircle2,
+  Copy,
   Download,
+  ExternalLink,
   FileDown,
   FileSpreadsheet,
   KeyRound,
@@ -42,6 +44,15 @@ import {
 import { restaurant as mockRestaurant } from '../lib/mock';
 import { computePnlSummary, formatRs, getRangeCutoffMs } from '../lib/pricing';
 import { generateBrandedQrPdf } from '../lib/qrPdfGenerator';
+import {
+  buildTableQrUrl,
+  getSavedQrBaseOrigin,
+  isDevPreviewOrigin,
+  isLocalhostOrigin,
+  normalizeBaseOrigin,
+  resolvePublicQrOrigin,
+  setSavedQrBaseOrigin,
+} from '../lib/qrUrl';
 import {
   bulkUpdatePrices,
   cancelOrderWithAudit,
@@ -230,6 +241,9 @@ export const AdminPage: React.FC = () => {
   const [newTableSeats, setNewTableSeats] = useState('4');
   const [printQRMode, setPrintQRMode] = useState(false);
   const [pdfExportingId, setPdfExportingId] = useState<string | null>(null);
+  const [qrBaseInput, setQrBaseInput] = useState<string>(() => getSavedQrBaseOrigin());
+  const currentOrigin = typeof window !== 'undefined' ? window.location.origin : '';
+  const resolvedQrOrigin = useMemo(() => resolvePublicQrOrigin(qrBaseInput), [qrBaseInput]);
 
   // Staff form
   const [staffName, setStaffName] = useState('');
@@ -760,7 +774,7 @@ export const AdminPage: React.FC = () => {
       const res = await generateBrandedQrPdf({
         restaurant,
         tables: targetTables,
-        originUrl: window.location.origin,
+        originUrl: resolvedQrOrigin,
         paperSize: 'a4',
         layout: targetTables.length === 1 ? 'poster-1' : 'grid-6',
         theme: 'heritage-cream',
@@ -807,7 +821,9 @@ export const AdminPage: React.FC = () => {
           : 'Staff account created.'
       );
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Unable to create staff account.');
+      const msg = err instanceof Error ? err.message : 'Unable to create staff account.';
+      setErrorMsg(msg);
+      showToast(msg, 'error');
     } finally {
       setSubmittingAction(false);
     }
@@ -1975,6 +1991,72 @@ export const AdminPage: React.FC = () => {
               </button>
             </div>
 
+            <div className="bg-card border border-hairline rounded-[6px] p-4 space-y-2.5 no-print">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="text-xs font-semibold text-ink">
+                  Phone QR Link Domain:{' '}
+                  <span className="font-mono font-normal text-forest dark:text-kiwi break-all">
+                    {resolvedQrOrigin}
+                  </span>
+                </div>
+                {qrBaseInput && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSavedQrBaseOrigin('');
+                      setQrBaseInput('');
+                      flash('Reset QR link domain to default public URL.');
+                    }}
+                    className="text-xs text-muted hover:text-ink underline underline-offset-4"
+                  >
+                    Reset to auto
+                  </button>
+                )}
+              </div>
+              {isDevPreviewOrigin(currentOrigin) && !qrBaseInput && (
+                <p className="text-xs text-muted leading-relaxed">
+                  Dev preview URLs (<code className="font-mono">ais-dev-…</code>) require Google login on phones, so QR codes automatically point to your public Shared App URL (<code className="font-mono">ais-pre-…</code>). Make sure anonymous ordering is enabled in Firebase Authentication.
+                </p>
+              )}
+              {isLocalhostOrigin(resolvedQrOrigin) && (
+                <p className="text-xs text-carrot leading-relaxed">
+                  Phones cannot open <code className="font-mono">localhost</code>. Enter your public app URL or local network URL below so phones on Wi-Fi/mobile data can scan QR codes.
+                </p>
+              )}
+              <div className="flex flex-col sm:flex-row gap-2">
+                <input
+                  type="url"
+                  value={qrBaseInput}
+                  onChange={(e) => setQrBaseInput(e.target.value)}
+                  placeholder={`Custom public URL (auto: ${resolvePublicQrOrigin()})`}
+                  aria-label="Custom public QR domain"
+                  className="input-field text-xs flex-1"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    const trimmed = qrBaseInput.trim();
+                    if (!trimmed) {
+                      setSavedQrBaseOrigin('');
+                      flash('QR domain set to automatic public URL.');
+                      return;
+                    }
+                    const valid = normalizeBaseOrigin(trimmed);
+                    if (!valid) {
+                      setErrorMsg('Enter a valid URL starting with https:// or http://');
+                      return;
+                    }
+                    setSavedQrBaseOrigin(valid);
+                    setQrBaseInput(valid);
+                    flash(`Updated QR domain to ${valid}`);
+                  }}
+                  className="btn-secondary text-xs shrink-0"
+                >
+                  Apply QR Domain
+                </button>
+              </div>
+            </div>
+
             <div
               className={`grid gap-4 items-stretch ${
                 printQRMode ? 'grid-cols-3' : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-4'
@@ -1982,7 +2064,7 @@ export const AdminPage: React.FC = () => {
             >
               <AnimatePresence initial={false}>
                 {tables.map((table) => {
-                  const url = `${window.location.origin}/m/${restaurant?.slug || 'demo'}/${table.label}`;
+                  const url = buildTableQrUrl(restaurant?.slug || 'demo', table.label, resolvedQrOrigin);
                   return (
                     <motion.div
                       key={table.id}
@@ -1996,8 +2078,15 @@ export const AdminPage: React.FC = () => {
                         title={restaurant?.name || mockRestaurant.name}
                         logoUrl={restaurant?.logoUrl}
                       />
-                      <div className="p-2 bg-white border border-hairline rounded-[4px]">
-                        <QRCodeSVG value={url} size={132} />
+                      <div className="p-2.5 bg-white border border-hairline rounded-[6px]">
+                        <QRCodeSVG
+                          value={url}
+                          size={144}
+                          marginSize={2}
+                          level="M"
+                          bgColor="#FFFFFF"
+                          fgColor="#10281A"
+                        />
                       </div>
                       <div>
                         <div className="font-display font-semibold text-lg text-ink">
@@ -2008,6 +2097,19 @@ export const AdminPage: React.FC = () => {
                         </div>
                       </div>
                       <div className="flex flex-wrap items-center justify-center gap-2 text-xs no-print pt-2 border-t border-dashed border-hairline w-full">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            void navigator.clipboard?.writeText(url).then(() =>
+                              flash(`Copied Table ${table.label} link.`)
+                            );
+                          }}
+                          className="btn-ghost text-xs text-ink hover:text-forest dark:hover:text-kiwi"
+                          aria-label={`Copy QR link for Table ${table.label}`}
+                        >
+                          <Copy className="w-3.5 h-3.5" />
+                          Copy
+                        </button>
                         <button
                           type="button"
                           onClick={() => navigate(`/admin/tables/${table.id}`)}
@@ -2070,72 +2172,96 @@ export const AdminPage: React.FC = () => {
                   Back to Tables & QR
                 </button>
               </div>
-            ) : (
-              <>
-                <div className="flex items-center justify-between border-b border-dashed border-hairline pb-3">
-                  <div>
-                    <h2 className="font-display text-xl font-semibold text-ink">
-                      Table {detailTable.label}
-                    </h2>
-                    <p className="text-xs text-muted tabular-nums">
-                      {detailTable.seats} seats · Status: {detailTable.status.replace('_', ' ')}
+            ) : (() => {
+              const detailQrUrl = buildTableQrUrl(
+                restaurant?.slug || 'demo',
+                detailTable.label,
+                resolvedQrOrigin
+              );
+              return (
+                <>
+                  <div className="flex items-center justify-between border-b border-dashed border-hairline pb-3">
+                    <div>
+                      <h2 className="font-display text-xl font-semibold text-ink">
+                        Table {detailTable.label}
+                      </h2>
+                      <p className="text-xs text-muted tabular-nums">
+                        {detailTable.seats} seats · Status: {detailTable.status.replace('_', ' ')}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-col items-center gap-3 py-4 bg-cream border border-hairline rounded-[6px]">
+                    <BrandLogo
+                      compact
+                      title={restaurant?.name || mockRestaurant.name}
+                      logoUrl={restaurant?.logoUrl}
+                    />
+                    <div className="p-3 bg-white border border-hairline rounded-[6px]">
+                      <QRCodeSVG
+                        value={detailQrUrl}
+                        size={220}
+                        marginSize={2}
+                        level="M"
+                        bgColor="#FFFFFF"
+                        fgColor="#10281A"
+                      />
+                    </div>
+                    <p className="text-xs text-muted break-all px-4 text-center">
+                      {detailQrUrl}
                     </p>
                   </div>
-                </div>
 
-                <div className="flex flex-col items-center gap-3 py-4 bg-cream border border-hairline rounded-[6px]">
-                  <BrandLogo
-                    compact
-                    title={restaurant?.name || mockRestaurant.name}
-                    logoUrl={restaurant?.logoUrl}
-                  />
-                  <div className="p-3 bg-white border border-hairline rounded-[6px]">
-                    <QRCodeSVG
-                      value={`${window.location.origin}/m/${restaurant?.slug || 'demo'}/${detailTable.label}`}
-                      size={200}
-                    />
+                  <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                    <a
+                      href={`/m/${encodeURIComponent(restaurant?.slug || 'demo')}/${encodeURIComponent(detailTable.label)}`}
+                      className="btn-secondary text-xs"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5" />
+                      Open Menu
+                    </a>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void navigator.clipboard?.writeText(detailQrUrl).then(() =>
+                          flash(`Copied Table ${detailTable.label} QR URL.`)
+                        );
+                      }}
+                      className="btn-secondary text-xs"
+                    >
+                      <Copy className="w-3.5 h-3.5" />
+                      Copy Link
+                    </button>
+                    <button
+                      type="button"
+                      disabled={pdfExportingId === detailTable.id}
+                      onClick={() => void handleQuickPdfDownload([detailTable], detailTable.id)}
+                      className="btn-primary text-xs"
+                    >
+                      <FileDown className="w-4 h-4" />
+                      Poster PDF
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void deleteTable(detailTable.id)
+                          .then(() => {
+                            flash(`Table ${detailTable.label} removed.`);
+                            navigate('/admin/tables');
+                          })
+                          .catch((err) =>
+                            setErrorMsg(err instanceof Error ? err.message : 'Unable to remove table.')
+                          )
+                      }
+                      className="btn-ghost text-xs border-tomato text-tomato"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                      Remove
+                    </button>
                   </div>
-                  <p className="text-xs text-muted break-all px-4 text-center">
-                    {window.location.origin}/m/{restaurant?.slug || 'demo'}/{detailTable.label}
-                  </p>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <a
-                    href={`/m/${restaurant?.slug}/${detailTable.label}`}
-                    className="btn-secondary text-xs"
-                  >
-                    Open Guest Menu
-                  </a>
-                  <button
-                    type="button"
-                    disabled={pdfExportingId === detailTable.id}
-                    onClick={() => void handleQuickPdfDownload([detailTable], detailTable.id)}
-                    className="btn-primary text-xs"
-                  >
-                    <FileDown className="w-4 h-4" />
-                    Download Poster PDF
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      void deleteTable(detailTable.id)
-                        .then(() => {
-                          flash(`Table ${detailTable.label} removed.`);
-                          navigate('/admin/tables');
-                        })
-                        .catch((err) =>
-                          setErrorMsg(err instanceof Error ? err.message : 'Unable to remove table.')
-                        )
-                    }
-                    className="btn-ghost text-xs border-tomato text-tomato"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                    Remove Table
-                  </button>
-                </div>
-              </>
-            )}
+                </>
+              );
+            })()}
           </div>
         )}
 
@@ -2198,9 +2324,10 @@ export const AdminPage: React.FC = () => {
               <div className="flex sm:justify-end pt-1">
                 <button
                   type="submit"
+                  disabled={submittingAction}
                   className="btn-primary w-full sm:w-auto"
                 >
-                  Create staff account
+                  {submittingAction ? 'Creating...' : 'Create staff account'}
                 </button>
               </div>
             </form>

@@ -25,12 +25,14 @@ import {
   db,
   isTransientFirestoreOfflineError,
 } from '../lib/firebase';
+import { formatFirebaseAuthError } from '../lib/authErrors';
 import { handleFirestoreError, OperationType } from '../lib/firestoreError';
 import { isValidHttpUrl, PLAN_FEATURE_KEYS } from '../lib/features';
 import { calculateOrderTotals } from '../lib/pricing';
 import { STORAGE_KEYS } from '../lib/mock';
 import { defaultPaymentProvider } from '../lib/paymentProvider';
 import { isValidImageUrlInput, MAX_IMAGE_STRING_LENGTH } from '../lib/imageUpload';
+import { buildTableQrUrl, matchTableByLabel } from '../lib/qrUrl';
 import type {
   AuditLog,
   BillingCycle,
@@ -87,10 +89,12 @@ function sanitizeId(raw: string): string {
 
 export function subscribeRestaurantBySlug(
   slug: string,
-  cb: (restaurant: Restaurant | null) => void
+  cb: (restaurant: Restaurant | null) => void,
+  onError?: (err: Error) => void
 ): Unsubscribe {
   const path = 'restaurants';
-  const q = query(collection(db, path), where('slug', '==', slug), limit(1));
+  const normalizedSlug = slug.trim().toLowerCase();
+  const q = query(collection(db, path), where('slug', '==', normalizedSlug), limit(1));
   return onSnapshot(
     q,
     (snap) => {
@@ -102,6 +106,10 @@ export function subscribeRestaurantBySlug(
       cb({ id: d.id, ...(d.data() as Omit<Restaurant, 'id'>) });
     },
     (err) => {
+      if (onError) {
+        onError(err instanceof Error ? err : new Error(String(err)));
+        return;
+      }
       if (isTransientFirestoreOfflineError(err)) return;
       handleFirestoreError(err, OperationType.LIST, path);
     }
@@ -142,7 +150,8 @@ export function subscribeAllRestaurants(cb: (items: Restaurant[]) => void): Unsu
 
 export function subscribeCategories(
   restaurantId: string,
-  cb: (items: Category[]) => void
+  cb: (items: Category[]) => void,
+  onError?: (err: Error) => void
 ): Unsubscribe {
   const path = 'categories';
   const q = query(collection(db, path), where('restaurantId', '==', restaurantId));
@@ -154,6 +163,10 @@ export function subscribeCategories(
       cb(list);
     },
     (err) => {
+      if (onError) {
+        onError(err instanceof Error ? err : new Error(String(err)));
+        return;
+      }
       if (isTransientFirestoreOfflineError(err)) return;
       handleFirestoreError(err, OperationType.LIST, path);
     }
@@ -162,7 +175,8 @@ export function subscribeCategories(
 
 export function subscribeMenuItems(
   restaurantId: string,
-  cb: (items: MenuItem[]) => void
+  cb: (items: MenuItem[]) => void,
+  onError?: (err: Error) => void
 ): Unsubscribe {
   const path = 'menuItems';
   const q = query(collection(db, path), where('restaurantId', '==', restaurantId));
@@ -174,6 +188,10 @@ export function subscribeMenuItems(
       cb(list);
     },
     (err) => {
+      if (onError) {
+        onError(err instanceof Error ? err : new Error(String(err)));
+        return;
+      }
       if (isTransientFirestoreOfflineError(err)) return;
       handleFirestoreError(err, OperationType.LIST, path);
     }
@@ -200,36 +218,50 @@ export function subscribeTables(
 export function subscribeTableByLabel(
   restaurantId: string,
   label: string,
-  cb: (table: DiningTable | null) => void
+  cb: (table: DiningTable | null) => void,
+  onError?: (err: Error) => void
 ): Unsubscribe {
   const path = 'tables';
-  const q = query(
-    collection(db, path),
-    where('restaurantId', '==', restaurantId),
-    where('label', '==', label),
-    limit(1)
-  );
+  const q = query(collection(db, path), where('restaurantId', '==', restaurantId));
   return onSnapshot(
     q,
     (snap) => {
-      if (snap.empty) {
-        cb(null);
-        return;
-      }
-      const d = snap.docs[0];
-      cb({ id: d.id, ...(d.data() as Omit<DiningTable, 'id'>) });
+      const tables = snap.docs.map((d) => ({
+        id: d.id,
+        ...(d.data() as Omit<DiningTable, 'id'>),
+      }));
+      cb(matchTableByLabel(tables, label));
     },
     (err) => {
+      if (onError) {
+        onError(err instanceof Error ? err : new Error(String(err)));
+        return;
+      }
       if (isTransientFirestoreOfflineError(err)) return;
       handleFirestoreError(err, OperationType.LIST, path);
     }
   );
 }
 
+export async function resolveTableForOrder(
+  restaurantId: string,
+  label: string
+): Promise<DiningTable | null> {
+  const snap = await getDocs(
+    query(collection(db, 'tables'), where('restaurantId', '==', restaurantId))
+  );
+  const tables = snap.docs.map((d) => ({
+    id: d.id,
+    ...(d.data() as Omit<DiningTable, 'id'>),
+  }));
+  return matchTableByLabel(tables, label);
+}
+
 export function subscribeCustomerOrders(
   restaurantId: string,
   customerUid: string,
-  cb: (orders: Order[]) => void
+  cb: (orders: Order[]) => void,
+  onError?: (err: Error) => void
 ): Unsubscribe {
   const path = 'orders';
   const q = query(
@@ -245,6 +277,10 @@ export function subscribeCustomerOrders(
       cb(list);
     },
     (err) => {
+      if (onError) {
+        onError(err instanceof Error ? err : new Error(String(err)));
+        return;
+      }
       if (isTransientFirestoreOfflineError(err)) return;
       handleFirestoreError(err, OperationType.LIST, path);
     }
@@ -253,7 +289,8 @@ export function subscribeCustomerOrders(
 
 export function subscribeOrderById(
   orderId: string,
-  cb: (order: Order | null) => void
+  cb: (order: Order | null) => void,
+  onError?: (err: Error) => void
 ): Unsubscribe {
   const path = `orders/${orderId}`;
   return onSnapshot(
@@ -266,6 +303,10 @@ export function subscribeOrderById(
       cb({ id: snap.id, ...(snap.data() as Omit<Order, 'id'>) });
     },
     (err) => {
+      if (onError) {
+        onError(err instanceof Error ? err : new Error(String(err)));
+        return;
+      }
       if (isTransientFirestoreOfflineError(err)) return;
       handleFirestoreError(err, OperationType.GET, path);
     }
@@ -371,6 +412,17 @@ export function subscribePlans(cb: (plans: Plan[]) => void): Unsubscribe {
     },
     (err) => handleFirestoreError(err, OperationType.LIST, path)
   );
+}
+
+export async function fetchPublicPlans(): Promise<Plan[]> {
+  try {
+    const snap = await getDocs(collection(db, 'plans'));
+    const list = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Plan, 'id'>) }));
+    list.sort((a, b) => a.priceMonthly - b.priceMonthly);
+    return list;
+  } catch {
+    return [];
+  }
 }
 
 export function subscribePlanById(planId: string, cb: (plan: Plan | null) => void): Unsubscribe {
@@ -1204,7 +1256,6 @@ export async function createTable(params: {
   const safeLabel = params.label.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
   if (!safeLabel) throw new Error('Enter a valid table label (letters/numbers only).');
   const id = sanitizeId(`${params.restaurantId}_${safeLabel}`);
-  const origin = typeof window !== 'undefined' ? window.location.origin : '';
   try {
     if (!params.skipLimitCheck) {
       const restSnap = await getDoc(doc(db, 'restaurants', params.restaurantId));
@@ -1230,7 +1281,7 @@ export async function createTable(params: {
       guests: 0,
       seatedAt: null,
       activeSessionId: '',
-      qrUrl: `${origin}/m/${params.restaurantSlug}/${safeLabel}`,
+      qrUrl: buildTableQrUrl(params.restaurantSlug, safeLabel),
     });
   } catch (err) {
     handleFirestoreError(err, OperationType.CREATE, `tables/${id}`);
@@ -1269,17 +1320,27 @@ export async function inviteStaffAccount(params: {
     }
   }
 
+  const cleanName = params.name.trim();
+  const cleanEmail = params.email.trim().toLowerCase();
+  if (!cleanName) throw new Error('Enter the staff member name.');
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+    throw new Error('Enter a valid staff email address.');
+  }
+  if (params.password.length < 6) {
+    throw new Error('Temporary password must be at least 6 characters.');
+  }
+
   let createdUid = '';
   try {
     const { verificationSent } = await createStaffAuthAccount(
-      params.email.trim(),
+      cleanEmail,
       params.password,
       async (uid) => {
         createdUid = uid;
         await setDoc(doc(db, 'users', uid), {
           uid,
-          name: params.name.trim().slice(0, 100),
-          email: params.email.trim().toLowerCase().slice(0, 150),
+          name: cleanName.slice(0, 100),
+          email: cleanEmail.slice(0, 150),
           role: params.role,
           restaurantId: params.restaurantId,
           active: true,
@@ -1292,14 +1353,18 @@ export async function inviteStaffAccount(params: {
       await writeAuditLog({
         restaurantId: params.restaurantId,
         action: 'staff_created',
-        target: params.email,
-        details: `Created ${params.role} account for ${params.name}`,
+        target: cleanEmail,
+        details: `Created ${params.role} account for ${cleanName}`,
         actorName: params.actor.name,
         actorRole: params.actor.role,
       });
     }
     return { verificationSent };
   } catch (err) {
+    const authMsg = formatFirebaseAuthError(err, 'staff');
+    if (authMsg) {
+      throw new Error(authMsg);
+    }
     handleFirestoreError(err, OperationType.CREATE, `users/${createdUid || 'new'}`);
   }
 }
@@ -1331,7 +1396,13 @@ export async function updateStaffMember(
 }
 
 export async function triggerStaffPasswordReset(email: string): Promise<void> {
-  await sendPasswordResetEmail(auth, email.trim());
+  try {
+    await sendPasswordResetEmail(auth, email.trim());
+  } catch (err) {
+    const authMsg = formatFirebaseAuthError(err, 'signin');
+    if (authMsg) throw new Error(authMsg);
+    throw err;
+  }
 }
 
 export async function cancelOrderWithAudit(params: {
@@ -1425,11 +1496,37 @@ export async function createRestaurantWithOwner(params: {
   if (trimmedLogo && !isValidImageUrlInput(trimmedLogo)) {
     throw new Error('Restaurant logo must be an uploaded image or a valid http(s) URL.');
   }
+  const cleanRestName = params.name.trim();
+  const cleanOwnerName = params.ownerName.trim();
+  const cleanOwnerEmail = params.ownerEmail.trim().toLowerCase();
+  if (!cleanRestName) {
+    throw new Error('Enter a restaurant branch name.');
+  }
   const cleanSlug = params.slug
     .trim()
     .toLowerCase()
     .replace(/[^a-z0-9-]+/g, '-')
     .replace(/^-|-$/g, '');
+  if (!cleanSlug) {
+    throw new Error('Enter a valid branch slug (letters and numbers only).');
+  }
+  if (!cleanOwnerName) {
+    throw new Error('Enter the owner name.');
+  }
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanOwnerEmail)) {
+    throw new Error('Enter a valid owner email address.');
+  }
+  if (params.ownerPassword.length < 6) {
+    throw new Error('Owner initial password must be at least 6 characters.');
+  }
+
+  const existingSlugSnap = await getDocs(
+    query(collection(db, 'restaurants'), where('slug', '==', cleanSlug.slice(0, 80)), limit(1))
+  );
+  if (!existingSlugSnap.empty) {
+    throw new Error(`Branch slug "${cleanSlug}" is already in use. Choose a different slug.`);
+  }
+
   const restId = sanitizeId(`rest_${cleanSlug}_${Date.now().toString(36)}`);
   const restRef = doc(db, 'restaurants', restId);
   const cycle: BillingCycle = params.billingCycle || 'monthly';
@@ -1450,11 +1547,11 @@ export async function createRestaurantWithOwner(params: {
     const graceUntilMs = expiresAtMs + graceDays * 86400000;
 
     await createStaffAuthAccount(
-      params.ownerEmail.trim(),
+      cleanOwnerEmail,
       params.ownerPassword,
       async (ownerUid) => {
         await setDoc(restRef, {
-          name: params.name.trim().slice(0, 120),
+          name: cleanRestName.slice(0, 120),
           slug: cleanSlug.slice(0, 80),
           logoUrl: trimmedLogo.slice(0, MAX_IMAGE_STRING_LENGTH),
           address: params.address.trim().slice(0, 200),
@@ -1484,8 +1581,8 @@ export async function createRestaurantWithOwner(params: {
 
         await setDoc(doc(db, 'users', ownerUid), {
           uid: ownerUid,
-          name: params.ownerName.trim().slice(0, 100),
-          email: params.ownerEmail.trim().toLowerCase().slice(0, 150),
+          name: cleanOwnerName.slice(0, 100),
+          email: cleanOwnerEmail.slice(0, 150),
           role: 'owner',
           restaurantId: restId,
           active: true,
@@ -1498,7 +1595,7 @@ export async function createRestaurantWithOwner(params: {
     const subRef = doc(collection(db, 'subscriptions'));
     await setDoc(subRef, {
       restaurantId: restId,
-      restaurantName: params.name.trim().slice(0, 120),
+      restaurantName: cleanRestName.slice(0, 120),
       planId: params.planId,
       planName: plan?.name || 'Pro',
       amount: Math.max(0, Math.round(amount)),
@@ -1527,7 +1624,7 @@ export async function createRestaurantWithOwner(params: {
       await writeAuditLog({
         restaurantId: 'platform',
         action: 'restaurant_created',
-        target: params.name,
+        target: cleanRestName,
         details: `Created branch in ${params.city} on ${plan?.name || params.planId} (${cycle}) plan`,
         actorName: params.actor.name,
         actorRole: params.actor.role,
@@ -1535,6 +1632,10 @@ export async function createRestaurantWithOwner(params: {
     }
     return restId;
   } catch (err) {
+    const authMsg = formatFirebaseAuthError(err, 'owner');
+    if (authMsg) {
+      throw new Error(authMsg);
+    }
     handleFirestoreError(err, OperationType.CREATE, `restaurants/${restId}`);
   }
 }

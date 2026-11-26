@@ -4,6 +4,7 @@ import { motion, useReducedMotion } from 'motion/react';
 import { ArrowLeft, BellRing, Check, Moon, Plus, ReceiptText, Star, Sun } from 'lucide-react';
 import { BrandLogo } from '../components/shared/BrandLogo';
 import { EASE_OUT } from '../components/shared/MotionPrimitives';
+import { NetworkAdSlot } from '../components/shared/NetworkAdSlot';
 import { OfflineBanner } from '../components/shared/OfflineBanner';
 import { ReceiptCard } from '../components/shared/ReceiptCard';
 import { SponsoredAdBanner } from '../components/shared/SponsoredAdBanner';
@@ -13,6 +14,7 @@ import { resolveRestaurantFeatures } from '../lib/features';
 import { t } from '../lib/i18n';
 import { restaurant as mockRestaurant, STORAGE_KEYS } from '../lib/mock';
 import { formatRs } from '../lib/pricing';
+import { normalizeTableCode } from '../lib/qrUrl';
 import {
   createServiceRequest,
   submitOrderRating,
@@ -28,15 +30,27 @@ import type { BrandAd, Language, Order, Plan, Restaurant } from '../types/models
 const LANG_KEY = STORAGE_KEYS.lang;
 
 export const CustomerOrderStatusPage: React.FC = () => {
-  const { restaurantSlug = '', tableLabel = 'T01', orderId = '' } = useParams();
+  const { restaurantSlug: rawSlug = '', tableLabel: rawTableLabel = 'T01', orderId = '' } = useParams();
+  const restaurantSlug = useMemo(() => {
+    try {
+      return decodeURIComponent(rawSlug).trim().toLowerCase();
+    } catch {
+      return rawSlug.trim().toLowerCase();
+    }
+  }, [rawSlug]);
+  const tableLabel = useMemo(
+    () => normalizeTableCode(rawTableLabel) || 'T01',
+    [rawTableLabel]
+  );
   const { dark, toggleDark } = useTheme();
-  const { ensureAnonymousCustomer, firebaseUser } = useAuth();
+  const { ensureAnonymousCustomer, firebaseUser, loading: authLoading } = useAuth();
   const reduced = useReducedMotion();
 
   const [restaurant, setRestaurant] = useState<Restaurant | null>(null);
   const [plan, setPlan] = useState<Plan | null>(null);
   const [brandAds, setBrandAds] = useState<BrandAd[]>([]);
   const [order, setOrder] = useState<Order | null | undefined>(undefined);
+  const [orderError, setOrderError] = useState<string | null>(null);
   const [sessionOrders, setSessionOrders] = useState<Order[]>([]);
   const [nowMs, setNowMs] = useState(Date.now());
   const [serviceNotice, setServiceNotice] = useState<string | null>(null);
@@ -62,7 +76,7 @@ export const CustomerOrderStatusPage: React.FC = () => {
 
   useEffect(() => {
     if (!restaurantSlug) return;
-    return subscribeRestaurantBySlug(restaurantSlug, setRestaurant);
+    return subscribeRestaurantBySlug(restaurantSlug, setRestaurant, () => {});
   }, [restaurantSlug]);
 
   useEffect(() => {
@@ -84,17 +98,46 @@ export const CustomerOrderStatusPage: React.FC = () => {
   }, [resolvedFeatures.showAds]);
 
   useEffect(() => {
-    if (!orderId || !firebaseUser?.uid) return;
-    return subscribeOrderById(orderId, setOrder);
-  }, [orderId, firebaseUser?.uid]);
+    if (!orderId) {
+      setOrder(null);
+      return;
+    }
+    if (authLoading) return;
+    if (!firebaseUser?.uid) {
+      setOrderError(
+        'Guest session is unavailable on this browser. Return to the menu in Chrome or Safari to track your order.'
+      );
+      setOrder(null);
+      return;
+    }
+    setOrderError(null);
+    return subscribeOrderById(
+      orderId,
+      setOrder,
+      () => {
+        setOrderError(
+          'This order belongs to a different phone/browser session or could not be loaded.'
+        );
+        setOrder(null);
+      }
+    );
+  }, [orderId, firebaseUser?.uid, authLoading]);
 
   useEffect(() => {
     if (!restaurant?.id || !firebaseUser?.uid) return;
-    return subscribeCustomerOrders(restaurant.id, firebaseUser.uid, (list) => {
-      setSessionOrders(
-        list.filter((o) => o.tableLabel === tableLabel.toUpperCase() && o.status !== 'cancelled')
-      );
-    });
+    return subscribeCustomerOrders(
+      restaurant.id,
+      firebaseUser.uid,
+      (list) => {
+        setSessionOrders(
+          list.filter(
+            (o) =>
+              o.tableLabel.trim().toUpperCase() === tableLabel && o.status !== 'cancelled'
+          )
+        );
+      },
+      () => {}
+    );
   }, [restaurant?.id, firebaseUser?.uid, tableLabel]);
 
   // Trigger a crisp 1-time celebration animation when status hits 'ready'
@@ -162,9 +205,9 @@ export const CustomerOrderStatusPage: React.FC = () => {
             <div className="flex justify-center">
               <BrandLogo />
             </div>
-            <p className="text-sm text-muted">Order not found.</p>
+            <p className="text-sm text-muted">{orderError || 'Order not found.'}</p>
             <Link
-              to={`/m/${restaurantSlug}/${tableLabel}`}
+              to={`/m/${encodeURIComponent(restaurantSlug)}/${encodeURIComponent(tableLabel)}`}
               className="btn-primary w-full sm:w-auto"
             >
               Back to menu
@@ -442,7 +485,7 @@ export const CustomerOrderStatusPage: React.FC = () => {
             )}
           </section>
         )}
-        {/* Free Plan Sponsor Banner */}
+        {/* Free Plan Sponsor Banner & Network Ad Slot */}
         {resolvedFeatures.showAds && brandAds.length > 0 && (
           <SponsoredAdBanner
             ads={brandAds}
@@ -451,6 +494,7 @@ export const CustomerOrderStatusPage: React.FC = () => {
             hasAuthSession={Boolean(firebaseUser)}
           />
         )}
+        {resolvedFeatures.showAds && <NetworkAdSlot />}
       </main>
     </div>
   );

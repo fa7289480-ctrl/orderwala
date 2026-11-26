@@ -1,12 +1,28 @@
 /* OrderWala Service Worker extension for offline navigation & customer menu caching */
 const MENU_DATA_CACHE = 'orderwala-customer-menu-v1';
-const NAV_SHELL_CACHE = 'orderwala-nav-shell-v1';
+const NAV_SHELL_CACHE = 'orderwala-nav-shell-v2';
+const LEGACY_NAV_CACHES = ['orderwala-nav-shell-v1'];
 const MENU_CACHE_PREFIX = '/__menu-cache/';
-const NAV_TIMEOUT_MS = 2500;
+const NAV_TIMEOUT_MS = 7000;
 
 function isMenuCacheRequest(url) {
   return url.origin === self.location.origin && url.pathname.startsWith(MENU_CACHE_PREFIX);
 }
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    caches
+      .keys()
+      .then((keys) =>
+        Promise.all(
+          keys
+            .filter((key) => LEGACY_NAV_CACHES.includes(key))
+            .map((key) => caches.delete(key))
+        )
+      )
+      .catch(() => {})
+  );
+});
 
 self.addEventListener('message', (event) => {
   const payload = event.data;
@@ -36,20 +52,14 @@ self.addEventListener('message', (event) => {
           })
         );
 
-        // Ensure navigation shell is also primed in NAV_SHELL_CACHE for offline reload
+        // Ensure navigation shell is primed in NAV_SHELL_CACHE for offline reload
         if (payload.pageUrl) {
           try {
             const navCache = await caches.open(NAV_SHELL_CACHE);
-            const existingIndex = await navCache.match('/index.html');
-            if (!existingIndex) {
-              const res = await fetch('/index.html', { cache: 'no-cache' });
-              if (res && res.ok) {
-                await navCache.put('/index.html', res.clone());
-              }
-            }
-            const pageRes = await fetch(payload.pageUrl, { credentials: 'same-origin' });
-            if (pageRes && pageRes.ok) {
-              await navCache.put('/index.html', pageRes.clone());
+            const res = await fetch('/index.html', { cache: 'no-cache' });
+            const contentType = res.headers.get('content-type') || '';
+            if (res && res.ok && contentType.includes('text/html')) {
+              await navCache.put('/index.html', res.clone());
             }
           } catch {
             // Ignore warm-up network errors when offline
@@ -107,7 +117,7 @@ self.addEventListener('fetch', (event) => {
     }
   }
 
-  // 2. Intermittent-connection-resilient SPA navigation handler
+  // 2. Intermittent-connection-resilient SPA navigation handler (mobile QR deep links included)
   if (
     request.mode === 'navigate' &&
     url.origin === self.location.origin &&
@@ -124,7 +134,8 @@ self.addEventListener('fetch', (event) => {
             fetch(request)
               .then((res) => {
                 clearTimeout(timer);
-                if (res && res.ok) {
+                const contentType = res.headers.get('content-type') || '';
+                if (res && res.ok && contentType.includes('text/html')) {
                   navCache.put('/index.html', res.clone()).catch(() => {});
                   resolve(res);
                 } else {
@@ -140,7 +151,7 @@ self.addEventListener('fetch', (event) => {
         try {
           return await networkFetchWithTimeout();
         } catch {
-          // Fall back to Workbox precache or NAV_SHELL_CACHE for instant offline SPA boot
+          // Prefer Workbox precached index.html first so chunk hashes stay in sync
           const precacheMatch = await caches.match('/index.html', { ignoreSearch: true });
           if (precacheMatch) return precacheMatch;
 

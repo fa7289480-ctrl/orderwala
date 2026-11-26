@@ -14,6 +14,7 @@ import {
   type QrPdfPaperSize,
   type QrPdfTheme,
 } from '../../lib/qrPdfGenerator';
+import { buildTableQrUrl, resolvePublicQrOrigin } from '../../lib/qrUrl';
 import type { DiningTable, Restaurant } from '../../types/models';
 
 interface QrPdfSheetModuleProps {
@@ -94,7 +95,7 @@ export const QrPdfSheetModule: React.FC<QrPdfSheetModuleProps> = ({
     [selectedTables, previewPage, perPage]
   );
 
-  const originUrl = typeof window !== 'undefined' ? window.location.origin : '';
+  const originUrl = resolvePublicQrOrigin();
 
   const hasNonLatinText = /[^\x20-\x7E\xA0-\xFF]/.test(
     `${headline}${subtitle}${footerNote}${restaurant?.name || ''}`
@@ -450,7 +451,11 @@ export const QrPdfSheetModule: React.FC<QrPdfSheetModuleProps> = ({
               }`}
             >
               {pageTables.map((table) => {
-                const menuUrl = `${originUrl}/m/${restaurant?.slug || 'demo'}/${table.label}`;
+                const menuUrl = buildTableQrUrl(
+                  restaurant?.slug || 'demo',
+                  table.label,
+                  originUrl
+                );
                 const isPoster = layout === 'poster-1';
                 const isTent = layout === 'tent-4';
 
@@ -546,7 +551,10 @@ export const QrPdfSheetModule: React.FC<QrPdfSheetModuleProps> = ({
                       <div className="bg-white p-1.5 border border-[#D6C9A8] rounded-[4px]">
                         <QRCodeSVG
                           value={menuUrl}
-                          size={isPoster ? 190 : isTent ? 96 : 64}
+                          size={isPoster ? 196 : isTent ? 104 : 74}
+                          marginSize={2}
+                          level="M"
+                          bgColor="#FFFFFF"
                           fgColor={theme === 'clean-print' ? '#10281A' : '#19532B'}
                         />
                       </div>

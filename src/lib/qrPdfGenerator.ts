@@ -1,5 +1,6 @@
 import { jsPDF } from 'jspdf';
 import QRCode from 'qrcode';
+import { buildTableQrUrl } from './qrUrl';
 import type { DiningTable, Restaurant } from '../types/models';
 
 export type QrPdfPaperSize = 'a4' | 'letter';
@@ -137,7 +138,7 @@ function drawVectorQrCode(
 ): void {
   const qr = QRCode.create(url, { errorCorrectionLevel: 'M' });
   const count = qr.modules.size;
-  const quiet = size * 0.06;
+  const quiet = size * 0.08;
   const innerSize = size - quiet * 2;
   const cell = innerSize / count;
 
@@ -352,7 +353,7 @@ export async function generateBrandedQrPdf(options: QrPdfOptions): Promise<QrPdf
       const qrX = x + (cardW - qrSize) / 2;
       const qrY =
         tableBannerY + (isPoster ? 20 : isTent ? 12 : 9.5);
-      const menuUrl = `${originUrl}/m/${restaurant.slug || 'demo'}/${table.label}`;
+      const menuUrl = buildTableQrUrl(restaurant.slug || 'demo', table.label, originUrl);
 
       drawVectorQrCode(
         doc,

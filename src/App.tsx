@@ -7,9 +7,22 @@ import { AuthProvider, useAuth } from './context/AuthContext';
 import { ThemeProvider } from './context/ThemeContext';
 import { ToastProvider, useToast } from './context/ToastContext';
 import { UnsavedChangesProvider } from './context/UnsavedChangesContext';
-import { roleHomePath } from './lib/routes';
+import { PUBLIC_ROUTES, roleHomePath } from './lib/routes';
 import { LoginPage } from './pages/LoginPage';
 import type { UserRole } from './types/models';
+
+const LandingPage = lazy(() =>
+  import('./pages/LandingPage').then((m) => ({ default: m.LandingPage }))
+);
+const PrivacyPage = lazy(() =>
+  import('./pages/PrivacyPage').then((m) => ({ default: m.PrivacyPage }))
+);
+const TermsPage = lazy(() =>
+  import('./pages/TermsPage').then((m) => ({ default: m.TermsPage }))
+);
+const ContactPage = lazy(() =>
+  import('./pages/ContactPage').then((m) => ({ default: m.ContactPage }))
+);
 
 const AdminPage = lazy(() =>
   import('./pages/AdminPage').then((m) => ({ default: m.AdminPage }))
@@ -81,7 +94,12 @@ export default function App() {
               <UnsavedChangesProvider>
                 <Suspense fallback={<PageSkeleton />}>
                   <Routes>
-                    <Route path="/login" element={<LoginPage />} />
+                    <Route path={PUBLIC_ROUTES.home} element={<LandingPage />} />
+                    <Route path={PUBLIC_ROUTES.privacy} element={<PrivacyPage />} />
+                    <Route path={PUBLIC_ROUTES.terms} element={<TermsPage />} />
+                    <Route path={PUBLIC_ROUTES.contact} element={<ContactPage />} />
+                    <Route path={PUBLIC_ROUTES.login} element={<LoginPage />} />
+                    <Route path="/m/:restaurantSlug" element={<CustomerMenuPage />} />
                     <Route path="/m/:restaurantSlug/:tableLabel" element={<CustomerMenuPage />} />
                     <Route
                       path="/m/:restaurantSlug/:tableLabel/order/:orderId"
@@ -346,7 +364,6 @@ export default function App() {
                       }
                     />
 
-                    <Route path="/" element={<Navigate to="/login" replace />} />
                     <Route path="*" element={<NotFoundPage />} />
                   </Routes>
                 </Suspense>

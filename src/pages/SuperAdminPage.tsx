@@ -302,6 +302,7 @@ export const SuperAdminPage: React.FC = () => {
 
   const handleAddRestaurant = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (busy) return;
     setBusy(true);
     setErrorMsg(null);
     try {
@@ -331,7 +332,9 @@ export const SuperAdminPage: React.FC = () => {
       setDirtyKey('super-add-rest', false);
       flash('Restaurant and owner account created.');
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Unable to create restaurant.');
+      const msg = err instanceof Error ? err.message : 'Unable to create restaurant.';
+      setErrorMsg(msg);
+      showToast(msg, 'error');
     } finally {
       setBusy(false);
     }
@@ -339,7 +342,7 @@ export const SuperAdminPage: React.FC = () => {
 
   const handleRenewSubscription = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!renewTargetRest || !profile) return;
+    if (busy || !renewTargetRest || !profile) return;
     const plan = planMap.get(renewPlanId) || plans[0];
     if (!plan) return;
     setBusy(true);
@@ -357,7 +360,9 @@ export const SuperAdminPage: React.FC = () => {
       setRenewRefNote('');
       flash(`Subscription renewed for ${renewTargetRest.name}.`);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Unable to renew subscription.');
+      const msg = err instanceof Error ? err.message : 'Unable to renew subscription.';
+      setErrorMsg(msg);
+      showToast(msg, 'error');
     } finally {
       setBusy(false);
     }
@@ -366,6 +371,7 @@ export const SuperAdminPage: React.FC = () => {
   const closeAddModalSafe = () => {
     confirmLeave(() => {
       setShowAddModal(false);
+      setErrorMsg(null);
       setNewName('');
       setNewSlug('');
       setNewLogoUrl('');
@@ -403,6 +409,7 @@ export const SuperAdminPage: React.FC = () => {
   };
 
   const openPlanEditor = (plan: Plan, createNew: boolean) => {
+    setErrorMsg(null);
     setIsNewPlan(createNew);
     setEditingPlan({
       ...plan,
@@ -417,13 +424,16 @@ export const SuperAdminPage: React.FC = () => {
   };
 
   const handleProvisionFreePlan = async () => {
+    if (busy) return;
     setBusy(true);
     setErrorMsg(null);
     try {
       await savePlan(FREE_PLAN_TEMPLATE);
       flash('Free (Ad-Supported) plan created.');
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Unable to create Free plan.');
+      const msg = err instanceof Error ? err.message : 'Unable to create Free plan.';
+      setErrorMsg(msg);
+      showToast(msg, 'error');
     } finally {
       setBusy(false);
     }
@@ -431,7 +441,7 @@ export const SuperAdminPage: React.FC = () => {
 
   const handleSavePlan = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!editingPlan) return;
+    if (busy || !editingPlan) return;
     setBusy(true);
     setErrorMsg(null);
     try {
@@ -449,7 +459,9 @@ export const SuperAdminPage: React.FC = () => {
       setIsNewPlan(false);
       flash(isNewPlan ? 'New subscription plan created.' : 'Plan updated.');
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Unable to save plan.');
+      const msg = err instanceof Error ? err.message : 'Unable to save plan.';
+      setErrorMsg(msg);
+      showToast(msg, 'error');
     } finally {
       setBusy(false);
     }
@@ -458,6 +470,7 @@ export const SuperAdminPage: React.FC = () => {
   const closePlanModalSafe = () => {
     confirmLeave(() => {
       setPlanDirty(false);
+      setErrorMsg(null);
       setEditingPlan(null);
       setIsNewPlan(false);
     });
@@ -493,6 +506,7 @@ export const SuperAdminPage: React.FC = () => {
   };
 
   const openAdModal = (ad?: BrandAd) => {
+    setErrorMsg(null);
     setEditingAd(
       ad
         ? {
@@ -524,7 +538,7 @@ export const SuperAdminPage: React.FC = () => {
 
   const handleSaveBrandAd = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!editingAd) return;
+    if (busy || !editingAd) return;
     setBusy(true);
     setErrorMsg(null);
     try {
@@ -534,7 +548,9 @@ export const SuperAdminPage: React.FC = () => {
       setEditingAd(null);
       flash(editingAd.id ? 'Brand ad updated.' : 'Brand ad published.');
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Unable to save brand ad.');
+      const msg = err instanceof Error ? err.message : 'Unable to save brand ad.';
+      setErrorMsg(msg);
+      showToast(msg, 'error');
     } finally {
       setBusy(false);
     }
@@ -543,6 +559,7 @@ export const SuperAdminPage: React.FC = () => {
   const closeAdModalSafe = () => {
     confirmLeave(() => {
       setAdDirty(false);
+      setErrorMsg(null);
       setEditingAd(null);
     });
   };
@@ -615,7 +632,10 @@ export const SuperAdminPage: React.FC = () => {
     section === 'restaurants' ? (
       <button
         type="button"
-        onClick={() => setShowAddModal(true)}
+        onClick={() => {
+          setErrorMsg(null);
+          setShowAddModal(true);
+        }}
         className="btn-primary text-xs"
       >
         <Plus className="w-4 h-4 shrink-0" />
@@ -1046,6 +1066,7 @@ export const SuperAdminPage: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => {
+                        setErrorMsg(null);
                         setRenewTargetRest(detailRest);
                         setRenewPlanId(detailRest.planId);
                         setRenewCycle(detailRest.billingCycle || 'monthly');
@@ -1778,6 +1799,12 @@ export const SuperAdminPage: React.FC = () => {
             </button>
           </div>
 
+          {errorMsg && (
+            <div role="alert" className="bg-tomato/10 border border-tomato rounded-[6px] p-3 text-xs font-medium text-ink">
+              {errorMsg}
+            </div>
+          )}
+
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
             <label className="space-y-1">
               <span className="block text-xs font-medium text-muted">Branch name</span>
@@ -2016,6 +2043,12 @@ export const SuperAdminPage: React.FC = () => {
               </button>
             </div>
 
+            {errorMsg && (
+              <div role="alert" className="bg-tomato/10 border border-tomato rounded-[6px] p-3 text-xs font-medium text-ink">
+                {errorMsg}
+              </div>
+            )}
+
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
               <label className="block space-y-1">
                 <span className="block text-xs font-medium text-muted">Plan name</span>
@@ -2206,6 +2239,12 @@ export const SuperAdminPage: React.FC = () => {
               </button>
             </div>
 
+            {errorMsg && (
+              <div role="alert" className="bg-tomato/10 border border-tomato rounded-[6px] p-3 text-xs font-medium text-ink">
+                {errorMsg}
+              </div>
+            )}
+
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
               <label className="space-y-1">
                 <span className="block font-medium text-muted">Sponsor Brand Name</span>
@@ -2354,13 +2393,22 @@ export const SuperAdminPage: React.FC = () => {
               </h3>
               <button
                 type="button"
-                onClick={() => setRenewTargetRest(null)}
+                onClick={() => {
+                  setErrorMsg(null);
+                  setRenewTargetRest(null);
+                }}
                 aria-label="Close"
                 className="min-h-[44px] min-w-[44px] flex items-center justify-center btn-press"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
+
+            {errorMsg && (
+              <div role="alert" className="bg-tomato/10 border border-tomato rounded-[6px] p-3 text-xs font-medium text-ink">
+                {errorMsg}
+              </div>
+            )}
             <label className="block text-xs space-y-1">
               <span className="font-medium text-muted">Plan</span>
               <select

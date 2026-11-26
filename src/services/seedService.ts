@@ -13,6 +13,7 @@ import {
 import { auth, db } from '../lib/firebase';
 import { DEMO_RESTAURANT_ID, restaurant as mockRestaurant } from '../lib/mock';
 import { calculateOrderTotals } from '../lib/pricing';
+import { buildTableQrUrl } from '../lib/qrUrl';
 import type { Category, MenuItem, Plan } from '../types/models';
 
 export { DEMO_RESTAURANT_ID };
@@ -396,7 +397,6 @@ async function runSeedDemoDatabase(): Promise<{ seeded: boolean; message: string
     throw new Error('Sign in as Super Admin first to seed the Firestore database.');
   }
 
-  const origin = typeof window !== 'undefined' ? window.location.origin : '';
   const batch1 = writeBatch(db);
 
   // 1. Plans
@@ -601,7 +601,7 @@ async function runSeedDemoDatabase(): Promise<{ seeded: boolean; message: string
       guests: i === 2 ? 4 : i === 4 ? 3 : 0,
       seatedAt: i === 2 || i === 4 ? serverTimestamp() : null,
       activeSessionId: i === 2 ? 'demo_sess_t02' : i === 4 ? 'demo_sess_t04' : '',
-      qrUrl: `${origin}/m/${DEMO_RESTAURANT_SLUG}/${label}`,
+      qrUrl: buildTableQrUrl(DEMO_RESTAURANT_SLUG, label),
     });
   }
 

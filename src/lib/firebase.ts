@@ -13,6 +13,7 @@ import {
   initializeFirestore,
   persistentLocalCache,
   persistentMultipleTabManager,
+  persistentSingleTabManager,
   type Firestore,
 } from 'firebase/firestore';
 import rawConfig from '../../firebase-applet-config.json';
@@ -32,29 +33,38 @@ export const firebaseConfig = {
 const app = initializeApp(firebaseConfig);
 
 function createFirestoreInstance(): Firestore {
-  try {
-    return initializeFirestore(
-      app,
-      {
-        experimentalForceLongPolling: true,
-        localCache: persistentLocalCache({
-          tabManager: persistentMultipleTabManager(),
-        }),
-      },
-      firebaseConfig.firestoreDatabaseId
-    );
-  } catch {
+  const hasIndexedDb = typeof window !== 'undefined' && 'indexedDB' in window;
+  const hasBroadcastChannel = typeof BroadcastChannel !== 'undefined';
+
+  if (hasIndexedDb) {
     try {
       return initializeFirestore(
         app,
         {
           experimentalForceLongPolling: true,
+          localCache: persistentLocalCache({
+            tabManager: hasBroadcastChannel
+              ? persistentMultipleTabManager()
+              : persistentSingleTabManager({ forceOwnership: false }),
+          }),
         },
         firebaseConfig.firestoreDatabaseId
       );
     } catch {
-      return getFirestore(app, firebaseConfig.firestoreDatabaseId);
+      // Fall through to in-memory long-polling Firestore when IndexedDB is restricted (e.g., private mode / WebViews)
     }
+  }
+
+  try {
+    return initializeFirestore(
+      app,
+      {
+        experimentalForceLongPolling: true,
+      },
+      firebaseConfig.firestoreDatabaseId
+    );
+  } catch {
+    return getFirestore(app, firebaseConfig.firestoreDatabaseId);
   }
 }
 

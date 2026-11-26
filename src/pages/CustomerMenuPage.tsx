@@ -9,6 +9,7 @@ import {
   Minus,
   Moon,
   Plus,
+  RefreshCw,
   Search,
   ShoppingBag,
   Star,
@@ -18,6 +19,7 @@ import {
 import { BrandLogo } from '../components/shared/BrandLogo';
 import { BottomSheetModal, EASE_OUT } from '../components/shared/MotionPrimitives';
 import { OfflineBanner } from '../components/shared/OfflineBanner';
+import { NetworkAdSlot } from '../components/shared/NetworkAdSlot';
 import { SafeImage } from '../components/shared/SafeImage';
 import { SponsoredAdBanner } from '../components/shared/SponsoredAdBanner';
 import { CreditLine } from '../components/credit-line';
@@ -33,8 +35,10 @@ import {
 } from '../lib/menuCache';
 import { STORAGE_KEYS } from '../lib/mock';
 import { calculateOrderTotals, formatRs } from '../lib/pricing';
+import { normalizeTableCode } from '../lib/qrUrl';
 import {
   placeOrder,
+  resolveTableForOrder,
   subscribeActiveBrandAds,
   subscribeCategories,
   subscribeCustomerOrders,
@@ -67,7 +71,18 @@ function getOrCreateSessionId(slug: string, tableLabel: string): string {
 }
 
 export const CustomerMenuPage: React.FC = () => {
-  const { restaurantSlug = '', tableLabel = 'T01' } = useParams();
+  const { restaurantSlug: rawSlug = '', tableLabel: rawTableLabel = 'T01' } = useParams();
+  const restaurantSlug = useMemo(() => {
+    try {
+      return decodeURIComponent(rawSlug).trim().toLowerCase();
+    } catch {
+      return rawSlug.trim().toLowerCase();
+    }
+  }, [rawSlug]);
+  const normalizedTableLabel = useMemo(
+    () => normalizeTableCode(rawTableLabel) || 'T01',
+    [rawTableLabel]
+  );
   const navigate = useNavigate();
   const { dark, toggleDark } = useTheme();
   const { ensureAnonymousCustomer, firebaseUser, providerWarning } = useAuth();
@@ -97,6 +112,8 @@ export const CustomerMenuPage: React.FC = () => {
   const [usingCachedMenu, setUsingCachedMenu] = useState<boolean>(
     () => !isOnline && Boolean(initialCached)
   );
+  const [menuLoadError, setMenuLoadError] = useState<string | null>(null);
+  const [retryNonce, setRetryNonce] = useState(0);
   const liveLoadedRef = React.useRef(false);
 
   const [lang, setLang] = useState<Language>(() => {
@@ -115,11 +132,11 @@ export const CustomerMenuPage: React.FC = () => {
   const [submitError, setSubmitError] = useState<string | null>(null);
 
   const sessionId = useMemo(
-    () => getOrCreateSessionId(restaurantSlug, tableLabel),
-    [restaurantSlug, tableLabel]
+    () => getOrCreateSessionId(restaurantSlug, normalizedTableLabel),
+    [restaurantSlug, normalizedTableLabel]
   );
 
-  const cartStorageKey = STORAGE_KEYS.cart(restaurantSlug, tableLabel);
+  const cartStorageKey = STORAGE_KEYS.cart(restaurantSlug, normalizedTableLabel);
   const [cart, setCart] = useState<CartEntry[]>(() => {
     try {
       const raw = localStorage.getItem(cartStorageKey);
@@ -154,12 +171,19 @@ export const CustomerMenuPage: React.FC = () => {
       setMenuItems((prev) => (prev.length > 0 ? prev : cached.menuItems));
       setTableDoc((prev) => prev ?? (cached.table ?? null));
       setUsingCachedMenu(true);
+      setMenuLoadError(null);
     };
 
     if (!isOnline) {
       void hydrateFromCache();
+      const offlineMissTimer = window.setTimeout(() => {
+        if (!cancelled && !liveLoadedRef.current && !initialCached) {
+          setMenuLoadError('You appear to be offline and this menu is not cached on this phone yet.');
+        }
+      }, 1500);
       return () => {
         cancelled = true;
+        window.clearTimeout(offlineMissTimer);
       };
     }
 
@@ -167,35 +191,80 @@ export const CustomerMenuPage: React.FC = () => {
       if (!liveLoadedRef.current) {
         void hydrateFromCache();
       }
-    }, 900);
+    }, 600);
+
+    const loadTimeoutTimer = window.setTimeout(() => {
+      if (!cancelled && !liveLoadedRef.current) {
+        void readCustomerMenuCache(restaurantSlug).then((cached) => {
+          if (cancelled || liveLoadedRef.current) return;
+          if (cached) {
+            setRestaurant((prev) => prev ?? cached.restaurant);
+            setCategories((prev) => (prev.length > 0 ? prev : cached.categories));
+            setMenuItems((prev) => (prev.length > 0 ? prev : cached.menuItems));
+            setTableDoc((prev) => prev ?? (cached.table ?? null));
+            setUsingCachedMenu(true);
+          } else {
+            setMenuLoadError(
+              'Taking too long to connect to the menu server. Please check mobile signal and tap Retry.'
+            );
+          }
+        });
+      }
+    }, 10000);
 
     return () => {
       cancelled = true;
       window.clearTimeout(slowFallbackTimer);
+      window.clearTimeout(loadTimeoutTimer);
     };
-  }, [restaurantSlug, isOnline]);
+  }, [restaurantSlug, isOnline, initialCached, retryNonce]);
 
   useEffect(() => {
-    if (!restaurantSlug) return;
+    if (!restaurantSlug) {
+      setRestaurant(null);
+      return;
+    }
     liveLoadedRef.current = false;
-    return subscribeRestaurantBySlug(restaurantSlug, (rest) => {
-      if (rest === null && !navigator.onLine && initialCached) {
-        return;
+    setMenuLoadError(null);
+    return subscribeRestaurantBySlug(
+      restaurantSlug,
+      (rest) => {
+        if (rest === null && !navigator.onLine && initialCached) {
+          return;
+        }
+        liveLoadedRef.current = true;
+        setUsingCachedMenu(false);
+        setMenuLoadError(null);
+        setRestaurant(rest);
+        if (rest && !localStorage.getItem(LANG_KEY)) {
+          setLang(rest.defaultLang || 'en');
+        }
+      },
+      (err) => {
+        if (initialCached) {
+          setRestaurant((prev) => prev ?? initialCached.restaurant);
+          setCategories((prev) => (prev.length > 0 ? prev : initialCached.categories));
+          setMenuItems((prev) => (prev.length > 0 ? prev : initialCached.menuItems));
+          setUsingCachedMenu(true);
+          return;
+        }
+        setMenuLoadError(
+          err.message?.toLowerCase().includes('offline')
+            ? 'Unable to reach the menu right now. Please check your internet connection.'
+            : 'Unable to load this restaurant menu right now. Please tap Retry.'
+        );
       }
-      liveLoadedRef.current = true;
-      setUsingCachedMenu(false);
-      setRestaurant(rest);
-      if (rest && !localStorage.getItem(LANG_KEY)) {
-        setLang(rest.defaultLang || 'en');
-      }
-    });
-  }, [restaurantSlug, initialCached]);
+    );
+  }, [restaurantSlug, initialCached, retryNonce]);
 
   useEffect(() => {
     if (!restaurant?.id || restaurant.status !== 'active') return;
-    const u1 = subscribeCategories(restaurant.id, setCategories);
-    const u2 = subscribeMenuItems(restaurant.id, setMenuItems);
-    const u3 = subscribeTableByLabel(restaurant.id, tableLabel.toUpperCase(), setTableDoc);
+    const handleSubErr = () => {
+      // Non-fatal fallback; menu stays readable from cache or live data
+    };
+    const u1 = subscribeCategories(restaurant.id, setCategories, handleSubErr);
+    const u2 = subscribeMenuItems(restaurant.id, setMenuItems, handleSubErr);
+    const u3 = subscribeTableByLabel(restaurant.id, normalizedTableLabel, setTableDoc, handleSubErr);
     const u4 = restaurant.planId ? subscribePlanById(restaurant.planId, setPlan) : () => {};
     return () => {
       u1();
@@ -203,7 +272,7 @@ export const CustomerMenuPage: React.FC = () => {
       u3();
       u4();
     };
-  }, [restaurant?.id, restaurant?.status, restaurant?.planId, tableLabel]);
+  }, [restaurant?.id, restaurant?.status, restaurant?.planId, normalizedTableLabel]);
 
   const resolvedFeatures = useMemo(
     () => resolveRestaurantFeatures(plan, restaurant),
@@ -235,12 +304,21 @@ export const CustomerMenuPage: React.FC = () => {
 
   useEffect(() => {
     if (!restaurant?.id || restaurant.status !== 'active' || !firebaseUser?.uid) return;
-    return subscribeCustomerOrders(restaurant.id, firebaseUser.uid, (orders) => {
-      setSessionOrders(
-        orders.filter((o) => o.tableLabel === tableLabel.toUpperCase() && o.status !== 'completed')
-      );
-    });
-  }, [restaurant?.id, restaurant?.status, firebaseUser?.uid, tableLabel]);
+    return subscribeCustomerOrders(
+      restaurant.id,
+      firebaseUser.uid,
+      (orders) => {
+        const expectedTable = tableDoc?.label?.toUpperCase() || normalizedTableLabel;
+        setSessionOrders(
+          orders.filter(
+            (o) =>
+              o.tableLabel.trim().toUpperCase() === expectedTable && o.status !== 'completed'
+          )
+        );
+      },
+      () => {}
+    );
+  }, [restaurant?.id, restaurant?.status, firebaseUser?.uid, normalizedTableLabel, tableDoc?.label]);
 
   const visibleCategories = useMemo(
     () => categories.filter((c) => c.visible),
@@ -384,6 +462,8 @@ export const CustomerMenuPage: React.FC = () => {
 
   const totalCount = useMemo(() => cart.reduce((s, c) => s + c.qty, 0), [cart]);
 
+  const displayTableLabel = tableDoc?.label || normalizedTableLabel;
+
   const handlePlaceOrder = async () => {
     if (!restaurant || restaurant.status !== 'active' || cart.length === 0 || submitting) return;
     if (!isOnline) {
@@ -396,14 +476,22 @@ export const CustomerMenuPage: React.FC = () => {
       const user = await ensureAnonymousCustomer();
       if (!user) {
         throw new Error(
-          'Unable to start an anonymous table session. Enable Anonymous Sign-In in Firebase Console.'
+          providerWarning ||
+            'Unable to start a guest ordering session on this browser. Please open in Chrome or Safari and try again.'
         );
       }
-      const resolvedTableId = tableDoc?.id || `${restaurant.id}_${tableLabel.toUpperCase()}`;
+      const resolvedTable =
+        tableDoc || (await resolveTableForOrder(restaurant.id, normalizedTableLabel));
+      if (!resolvedTable) {
+        throw new Error(
+          `Table "${normalizedTableLabel}" is not active for ${restaurant.name}. Please scan the current table QR code or ask a waiter.`
+        );
+      }
+      setTableDoc(resolvedTable);
       const orderId = await placeOrder({
         restaurantId: restaurant.id,
-        tableId: resolvedTableId,
-        tableLabel: tableLabel.toUpperCase(),
+        tableId: resolvedTable.id,
+        tableLabel: resolvedTable.label,
         sessionId,
         items: cart.map((c) => ({
           menuItemId: c.menuItemId,
@@ -423,7 +511,9 @@ export const CustomerMenuPage: React.FC = () => {
       setCart([]);
       setKitchenNote('');
       setCartOpen(false);
-      navigate(`/m/${restaurantSlug}/${tableLabel.toUpperCase()}/order/${orderId}`);
+      navigate(
+        `/m/${encodeURIComponent(restaurantSlug)}/${encodeURIComponent(resolvedTable.label)}/order/${orderId}`
+      );
     } catch (err) {
       setSubmitError(err instanceof Error ? err.message : 'Could not place order.');
     } finally {
@@ -432,6 +522,35 @@ export const CustomerMenuPage: React.FC = () => {
   };
 
   if (restaurant === undefined) {
+    if (menuLoadError) {
+      return (
+        <div className="min-h-dvh bg-cream text-ink flex items-center justify-center">
+          <div className="container-customer py-8">
+            <div className="bg-card border border-hairline rounded-[6px] p-6 space-y-4 text-center">
+              <div className="flex justify-center">
+                <BrandLogo />
+              </div>
+              <h1 className="font-display text-xl font-semibold text-ink pt-2">
+                Menu could not load
+              </h1>
+              <p className="text-sm text-muted">{menuLoadError}</p>
+              <button
+                type="button"
+                onClick={() => {
+                  setMenuLoadError(null);
+                  setRetryNonce((n) => n + 1);
+                }}
+                className="btn-primary w-full sm:w-auto"
+              >
+                <RefreshCw className="w-4 h-4" />
+                Retry loading menu
+              </button>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
     return (
       <div className="min-h-dvh bg-cream text-ink container-customer py-6 space-y-6">
         <div className="h-16 border border-hairline rounded-[6px] skeleton-shimmer" />
@@ -524,7 +643,7 @@ export const CustomerMenuPage: React.FC = () => {
             />
             <div className="flex items-center gap-2 shrink-0">
               <span className="min-h-[44px] px-3 py-2 border border-forest bg-forest text-white rounded-[6px] text-xs font-medium tabular-nums whitespace-nowrap inline-flex items-center">
-                {t(lang, 'tableLabel')} {tableLabel.toUpperCase()}
+                {t(lang, 'tableLabel')} {displayTableLabel}
               </span>
               <button
                 type="button"
@@ -577,7 +696,7 @@ export const CustomerMenuPage: React.FC = () => {
               </span>
             </div>
             <Link
-              to={`/m/${restaurantSlug}/${tableLabel.toUpperCase()}/order/${sessionOrders[0].id}`}
+              to={`/m/${encodeURIComponent(restaurantSlug)}/${encodeURIComponent(displayTableLabel)}/order/${sessionOrders[0].id}`}
               className="text-xs font-semibold text-forest dark:text-kiwi underline underline-offset-4 whitespace-nowrap shrink-0"
             >
               {t(lang, 'openActiveOrder')}
@@ -615,22 +734,24 @@ export const CustomerMenuPage: React.FC = () => {
           <h1 className="font-display text-2xl font-semibold text-ink">
             {t(lang, 'menuTitle')}
           </h1>
-          <div className="relative w-full">
-            <Search className="w-4 h-4 text-muted absolute start-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <div className="flex items-center w-full min-h-[44px] bg-card border border-hairline rounded-[6px] focus-within:border-forest dark:focus-within:border-kiwi focus-within:outline-2 focus-within:outline-forest dark:focus-within:outline-sunshine overflow-hidden transition-colors">
+            <span className="ps-3 pe-2 flex items-center justify-center text-muted shrink-0 pointer-events-none">
+              <Search className="w-4 h-4" />
+            </span>
             <input
               type="search"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder={t(lang, 'searchPlaceholder')}
               aria-label={t(lang, 'searchPlaceholder')}
-              className="input-field bg-card ps-9 pe-11"
+              className="flex-1 min-w-0 min-h-[42px] bg-transparent pe-2 py-2 text-sm text-ink focus:outline-none"
             />
             {search && (
               <button
                 type="button"
                 onClick={() => setSearch('')}
                 aria-label={t(lang, 'clearSearch')}
-                className="absolute end-0 top-1/2 -translate-y-1/2 min-h-[44px] min-w-[44px] inline-flex items-center justify-center text-muted hover:text-ink btn-press"
+                className="min-h-[42px] min-w-[44px] inline-flex items-center justify-center text-muted hover:text-ink btn-press shrink-0"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -687,6 +808,7 @@ export const CustomerMenuPage: React.FC = () => {
             hasAuthSession={Boolean(firebaseUser)}
           />
         )}
+        {resolvedFeatures.showAds && <NetworkAdSlot />}
         {filteredItems.length === 0 ? (
           <div className="bg-card border border-hairline rounded-[6px] p-8 text-center space-y-3">
             <p className="text-sm text-muted">{t(lang, 'noSearchMatches')}</p>
@@ -1031,7 +1153,7 @@ export const CustomerMenuPage: React.FC = () => {
                 {t(lang, 'yourOrder')}
               </h2>
               <p className="text-xs text-muted">
-                {t(lang, 'tableLabel')} {tableLabel.toUpperCase()} · {restaurant.name}
+                {t(lang, 'tableLabel')} {displayTableLabel} · {restaurant.name}
               </p>
             </div>
             <button

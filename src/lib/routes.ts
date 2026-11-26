@@ -1,5 +1,13 @@
 import type { UserRole } from '../types/models';
 
+export const PUBLIC_ROUTES = {
+  home: '/',
+  privacy: '/privacy',
+  terms: '/terms',
+  contact: '/contact',
+  login: '/login',
+} as const;
+
 export function roleHomePath(role: UserRole): string {
   switch (role) {
     case 'owner':

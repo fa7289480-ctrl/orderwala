@@ -10,7 +10,7 @@ import { CreditLine } from '../components/credit-line';
 import { DEMO_STAFF_ACCOUNTS, useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import { firebaseConfig } from '../lib/firebase';
-import { roleHomePath } from '../lib/routes';
+import { PUBLIC_ROUTES, roleHomePath } from '../lib/routes';
 import { DEMO_RESTAURANT_SLUG } from '../services/seedService';
 
 export const LoginPage: React.FC = () => {
@@ -113,15 +113,25 @@ export const LoginPage: React.FC = () => {
         style={{ paddingTop: 'env(safe-area-inset-top)' }}
       >
         <div className="container-staff py-3 flex items-center justify-between gap-3">
-          <BrandLogo />
+          <Link to={PUBLIC_ROUTES.home} className="shrink-0">
+            <BrandLogo />
+          </Link>
           <div className="flex items-center gap-2 shrink-0">
             <PWAInstallButton />
             <Link
-              to={`/m/${DEMO_RESTAURANT_SLUG}/T01`}
-              className="btn-ghost text-sm whitespace-nowrap"
+              to={PUBLIC_ROUTES.home}
+              className="btn-ghost text-sm whitespace-nowrap hidden sm:inline-flex"
             >
-              Customer QR Menu
+              Home
             </Link>
+            {showDemoTools && (
+              <Link
+                to={`/m/${DEMO_RESTAURANT_SLUG}/T01`}
+                className="btn-ghost text-sm whitespace-nowrap"
+              >
+                Customer QR Menu
+              </Link>
+            )}
             <button
               type="button"
               onClick={toggleDark}
@@ -209,8 +219,10 @@ export const LoginPage: React.FC = () => {
               <label htmlFor="login-email" className="block text-xs font-medium text-muted">
                 Work email
               </label>
-              <div className="relative">
-                <Mail className="w-4 h-4 text-muted absolute start-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <div className="flex items-center w-full min-h-[44px] bg-cream border border-hairline rounded-[6px] focus-within:border-forest dark:focus-within:border-kiwi focus-within:outline-2 focus-within:outline-forest dark:focus-within:outline-sunshine overflow-hidden transition-colors">
+                <span className="ps-3 pe-2 flex items-center justify-center text-muted shrink-0 pointer-events-none">
+                  <Mail className="w-4 h-4" />
+                </span>
                 <input
                   id="login-email"
                   type="email"
@@ -218,7 +230,7 @@ export const LoginPage: React.FC = () => {
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="name@restaurant.pk"
-                  className="input-field ps-10"
+                  className="flex-1 min-w-0 min-h-[42px] bg-transparent pe-3 py-2 text-sm text-ink focus:outline-none"
                 />
               </div>
             </div>
@@ -228,8 +240,10 @@ export const LoginPage: React.FC = () => {
                 <label htmlFor="login-password" className="block text-xs font-medium text-muted">
                   Password
                 </label>
-                <div className="relative">
-                  <Lock className="w-4 h-4 text-muted absolute start-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <div className="flex items-center w-full min-h-[44px] bg-cream border border-hairline rounded-[6px] focus-within:border-forest dark:focus-within:border-kiwi focus-within:outline-2 focus-within:outline-forest dark:focus-within:outline-sunshine overflow-hidden transition-colors">
+                  <span className="ps-3 pe-2 flex items-center justify-center text-muted shrink-0 pointer-events-none">
+                    <Lock className="w-4 h-4" />
+                  </span>
                   <input
                     id="login-password"
                     type="password"
@@ -237,7 +251,7 @@ export const LoginPage: React.FC = () => {
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="Enter your password"
-                    className="input-field ps-10"
+                    className="flex-1 min-w-0 min-h-[42px] bg-transparent pe-3 py-2 text-sm text-ink focus:outline-none"
                   />
                 </div>
               </div>
@@ -339,8 +353,22 @@ export const LoginPage: React.FC = () => {
         )}
       </main>
       <div className="mt-auto border-t border-hairline bg-card/50">
-        <div className="container-staff">
-          <CreditLine />
+        <div className="container-staff py-3 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-muted">
+          <div className="flex items-center gap-4">
+            <Link to={PUBLIC_ROUTES.home} className="hover:text-ink hover:underline underline-offset-4">
+              Home
+            </Link>
+            <Link to={PUBLIC_ROUTES.privacy} className="hover:text-ink hover:underline underline-offset-4">
+              Privacy
+            </Link>
+            <Link to={PUBLIC_ROUTES.terms} className="hover:text-ink hover:underline underline-offset-4">
+              Terms
+            </Link>
+            <Link to={PUBLIC_ROUTES.contact} className="hover:text-ink hover:underline underline-offset-4">
+              Contact
+            </Link>
+          </div>
+          <CreditLine className="w-auto py-0 px-0" />
         </div>
       </div>
     </div>
