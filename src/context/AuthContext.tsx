@@ -2,6 +2,7 @@ import React, { createContext, useCallback, useContext, useEffect, useRef, useSt
 import {
   GoogleAuthProvider,
   onAuthStateChanged,
+  sendEmailVerification,
   sendPasswordResetEmail,
   signInAnonymously,
   signInWithEmailAndPassword,
@@ -9,7 +10,7 @@ import {
   signOut as firebaseSignOut,
   type User,
 } from 'firebase/auth';
-import { doc, getDoc, serverTimestamp, setDoc } from 'firebase/firestore';
+import { doc, getDoc, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
 import {
   auth,
   createStaffAuthAccount,
@@ -20,8 +21,6 @@ import { handleFirestoreError, OperationType } from '../lib/firestoreError';
 import { DEMO_RESTAURANT_ID, isDatabaseSeeded, seedDemoDatabase } from '../services/seedService';
 import { restaurant } from '../lib/mock';
 import type { UserProfile, UserRole } from '../types/models';
-
-export const BOOTSTRAPPED_SUPER_ADMIN_EMAIL = 'fazianali793@gmail.com';
 
 export interface DemoStaffAccount {
   label: string;
@@ -61,11 +60,13 @@ interface AuthContextValue {
   loading: boolean;
   providerWarning: string | null;
   connectionError: string | null;
+  unassignedUid: string | null;
   clearProviderWarning: () => void;
   retryProfileLoad: () => Promise<void>;
   signInWithEmail: (email: string, password: string) => Promise<UserProfile | null>;
   signInWithGoogle: () => Promise<UserProfile | null>;
   sendResetEmail: (email: string) => Promise<void>;
+  resendVerificationEmail: () => Promise<void>;
   ensureAnonymousCustomer: () => Promise<User | null>;
   provisionDemoStaff: () => Promise<string>;
   signOut: () => Promise<void>;
@@ -96,11 +97,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [loading, setLoading] = useState<boolean>(true);
   const [providerWarning, setProviderWarning] = useState<string | null>(null);
   const [connectionError, setConnectionError] = useState<string | null>(null);
+  const [unassignedUid, setUnassignedUid] = useState<string | null>(null);
   const inFlightProfileLoads = useRef<Map<string, Promise<UserProfile | null>>>(new Map());
 
   const loadUserProfile = useCallback(async (user: User): Promise<UserProfile | null> => {
     if (user.isAnonymous) {
       setProfile(null);
+      setUnassignedUid(null);
       return null;
     }
 
@@ -111,6 +114,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     const promise = (async (): Promise<UserProfile | null> => {
       setConnectionError(null);
+      setUnassignedUid(null);
       const userRef = doc(db, 'users', user.uid);
       let snap;
       try {
@@ -126,7 +130,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       if (snap.exists()) {
         const data = snap.data() as UserProfile;
-        if (data.role === 'super_admin') {
+        if (data.emailVerified !== user.emailVerified) {
+          updateDoc(userRef, {
+            emailVerified: user.emailVerified,
+            updatedAt: serverTimestamp(),
+          }).catch(() => undefined);
+        }
+        if (data.role === 'super_admin' && data.active) {
           try {
             const seeded = await isDatabaseSeeded();
             if (!seeded) {
@@ -136,43 +146,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             console.error('Demo seed check failed:', err);
           }
         }
-        setProfile(data);
-        return data;
-      }
-
-      if (
-        user.email?.toLowerCase() === BOOTSTRAPPED_SUPER_ADMIN_EMAIL &&
-        user.emailVerified
-      ) {
-        const adminProfile: UserProfile = {
-          uid: user.uid,
-          name: user.displayName || 'Platform Admin',
-          email: user.email.toLowerCase(),
-          role: 'super_admin',
-          restaurantId: '',
-          active: true,
-        };
-        try {
-          await setDoc(userRef, {
-            ...adminProfile,
-            createdAt: serverTimestamp(),
-          });
-        } catch (err) {
-          handleFirestoreError(err, OperationType.CREATE, `users/${user.uid}`);
-        }
-        try {
-          const seeded = await isDatabaseSeeded();
-          if (!seeded) {
-            await seedDemoDatabase();
-          }
-        } catch (err) {
-          handleFirestoreError(err, OperationType.WRITE, 'seed/demo');
-        }
-        setProfile(adminProfile);
-        return adminProfile;
+        setProfile({ ...data, emailVerified: user.emailVerified });
+        return { ...data, emailVerified: user.emailVerified };
       }
 
       setProfile(null);
+      setUnassignedUid(user.uid);
       return null;
     })();
 
@@ -196,6 +175,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       } else {
         setProfile(null);
         setConnectionError(null);
+        setUnassignedUid(null);
       }
       setLoading(false);
     });
@@ -250,6 +230,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     await sendPasswordResetEmail(auth, email.trim());
   };
 
+  const resendVerificationEmail = async (): Promise<void> => {
+    if (!auth.currentUser || auth.currentUser.isAnonymous) {
+      throw new Error('Sign in with a staff account first.');
+    }
+    await sendEmailVerification(auth.currentUser);
+  };
+
   const ensureAnonymousCustomer = async (): Promise<User | null> => {
     if (auth.currentUser) return auth.currentUser;
     try {
@@ -279,15 +266,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           configuredDemoPass.length >= 6
             ? configuredDemoPass
             : `${crypto.randomUUID()}Aa1!`;
-        const { uid } = await createStaffAuthAccount(acct.email, accountPassword);
-        await setDoc(doc(db, 'users', uid), {
-          uid,
-          name: acct.name,
-          email: acct.email,
-          role: acct.role,
-          restaurantId: acct.restaurantId,
-          active: true,
-          createdAt: serverTimestamp(),
+        await createStaffAuthAccount(acct.email, accountPassword, async (uid) => {
+          await setDoc(doc(db, 'users', uid), {
+            uid,
+            name: acct.name,
+            email: acct.email,
+            role: acct.role,
+            restaurantId: acct.restaurantId,
+            active: true,
+            emailVerified: false,
+            createdAt: serverTimestamp(),
+          });
         });
         created += 1;
       } catch (err) {
@@ -298,7 +287,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           );
           throw new Error('Enable Email/Password in Firebase Console first.');
         }
-        // email-already-in-use means demo account is already created
         if (code !== 'auth/email-already-in-use') {
           throw err;
         }
@@ -312,6 +300,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const signOut = async (): Promise<void> => {
     await firebaseSignOut(auth);
     setProfile(null);
+    setUnassignedUid(null);
   };
 
   return (
@@ -322,11 +311,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         loading,
         providerWarning,
         connectionError,
+        unassignedUid,
         clearProviderWarning: () => setProviderWarning(null),
         retryProfileLoad,
         signInWithEmail,
         signInWithGoogle,
         sendResetEmail,
+        resendVerificationEmail,
         ensureAnonymousCustomer,
         provisionDemoStaff,
         signOut,

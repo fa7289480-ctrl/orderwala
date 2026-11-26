@@ -19,6 +19,7 @@ export const LoginPage: React.FC = () => {
     loading,
     providerWarning,
     connectionError,
+    unassignedUid,
     retryProfileLoad,
     signInWithEmail,
     signInWithGoogle,
@@ -185,6 +186,12 @@ export const LoginPage: React.FC = () => {
           {error && (
             <div role="alert" className="border border-tomato bg-tomato/10 rounded-[6px] p-3 text-sm text-ink space-y-1">
               <p>{error}</p>
+              {unassignedUid && (
+                <p className="text-xs text-muted">
+                  Account UID <code className="font-mono text-ink">{unassignedUid}</code> requires a Firestore document at{' '}
+                  <code className="font-mono text-ink">users/{unassignedUid}</code> provisioned by an Owner or Platform Admin.
+                </p>
+              )}
               {showDemoTools && (
                 <p className="text-xs text-muted">Current domain: {window.location.hostname}</p>
               )}
@@ -203,7 +210,7 @@ export const LoginPage: React.FC = () => {
                 Work email
               </label>
               <div className="relative">
-                <Mail className="w-4 h-4 text-muted absolute start-3 top-1/2 -translate-y-1/2" />
+                <Mail className="w-4 h-4 text-muted absolute start-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   id="login-email"
                   type="email"
@@ -222,7 +229,7 @@ export const LoginPage: React.FC = () => {
                   Password
                 </label>
                 <div className="relative">
-                  <Lock className="w-4 h-4 text-muted absolute start-3 top-1/2 -translate-y-1/2" />
+                  <Lock className="w-4 h-4 text-muted absolute start-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
                     id="login-password"
                     type="password"
@@ -270,7 +277,7 @@ export const LoginPage: React.FC = () => {
               Continue with Google (Platform Super Admin)
             </button>
             <p className="text-xs text-muted">
-              Platform owner account (<span className="font-medium text-ink">fazianali793@gmail.com</span>) automatically initializes demo restaurants, menu items, and tables on first Google sign-in.
+              Platform Super Admin access requires an authorized super admin account provisioned by your organization.
             </p>
           </div>
         </motion.section>

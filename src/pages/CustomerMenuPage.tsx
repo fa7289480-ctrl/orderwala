@@ -18,10 +18,13 @@ import {
 import { BrandLogo } from '../components/shared/BrandLogo';
 import { BottomSheetModal, EASE_OUT } from '../components/shared/MotionPrimitives';
 import { OfflineBanner } from '../components/shared/OfflineBanner';
+import { SafeImage } from '../components/shared/SafeImage';
+import { SponsoredAdBanner } from '../components/shared/SponsoredAdBanner';
 import { CreditLine } from '../components/credit-line';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
+import { resolveRestaurantFeatures } from '../lib/features';
 import { t } from '../lib/i18n';
 import {
   readCustomerMenuCache,
@@ -32,19 +35,23 @@ import { STORAGE_KEYS } from '../lib/mock';
 import { calculateOrderTotals, formatRs } from '../lib/pricing';
 import {
   placeOrder,
+  subscribeActiveBrandAds,
   subscribeCategories,
   subscribeCustomerOrders,
   subscribeMenuItems,
+  subscribePlanById,
   subscribeRestaurantBySlug,
   subscribeTableByLabel,
 } from '../services/firestoreService';
 import type {
+  BrandAd,
   CartEntry,
   Category,
   DiningTable,
   Language,
   MenuItem,
   Order,
+  Plan,
   Restaurant,
 } from '../types/models';
 
@@ -84,6 +91,8 @@ export const CustomerMenuPage: React.FC = () => {
   const [tableDoc, setTableDoc] = useState<DiningTable | null>(() =>
     !isOnline && initialCached ? (initialCached.table ?? null) : null
   );
+  const [plan, setPlan] = useState<Plan | null>(null);
+  const [brandAds, setBrandAds] = useState<BrandAd[]>([]);
   const [sessionOrders, setSessionOrders] = useState<Order[]>([]);
   const [usingCachedMenu, setUsingCachedMenu] = useState<boolean>(
     () => !isOnline && Boolean(initialCached)
@@ -187,12 +196,27 @@ export const CustomerMenuPage: React.FC = () => {
     const u1 = subscribeCategories(restaurant.id, setCategories);
     const u2 = subscribeMenuItems(restaurant.id, setMenuItems);
     const u3 = subscribeTableByLabel(restaurant.id, tableLabel.toUpperCase(), setTableDoc);
+    const u4 = restaurant.planId ? subscribePlanById(restaurant.planId, setPlan) : () => {};
     return () => {
       u1();
       u2();
       u3();
+      u4();
     };
-  }, [restaurant?.id, restaurant?.status, tableLabel]);
+  }, [restaurant?.id, restaurant?.status, restaurant?.planId, tableLabel]);
+
+  const resolvedFeatures = useMemo(
+    () => resolveRestaurantFeatures(plan, restaurant),
+    [plan, restaurant]
+  );
+
+  useEffect(() => {
+    if (!resolvedFeatures.showAds) {
+      setBrandAds([]);
+      return;
+    }
+    return subscribeActiveBrandAds(setBrandAds);
+  }, [resolvedFeatures.showAds]);
 
   useEffect(() => {
     if (!restaurantSlug || !restaurant || restaurant.status !== 'active') return;
@@ -260,7 +284,15 @@ export const CustomerMenuPage: React.FC = () => {
   const isOrderingPaused =
     restaurant !== undefined &&
     restaurant !== null &&
-    (restaurant.status !== 'active' || !restaurant.orderingEnabled);
+    (restaurant.status !== 'active' ||
+      !restaurant.orderingEnabled ||
+      restaurant.subscriptionStatus === 'expired' ||
+      restaurant.subscriptionStatus === 'suspended' ||
+      Boolean(
+        restaurant.graceUntilMs &&
+          restaurant.graceUntilMs > 0 &&
+          Date.now() > restaurant.graceUntilMs
+      ));
 
   const addDirectItem = (item: MenuItem) => {
     if (!item.available || isOrderingPaused) return;
@@ -385,6 +417,8 @@ export const CustomerMenuPage: React.FC = () => {
         })),
         kitchenNote,
         source: 'qr',
+        orderType: 'dine_in',
+        idempotencyKey: crypto.randomUUID(),
       });
       setCart([]);
       setKitchenNote('');
@@ -536,9 +570,10 @@ export const CustomerMenuPage: React.FC = () => {
         <div className="bg-card border-b border-hairline">
           <div className="container-customer py-3 flex items-center justify-between gap-3">
             <div className="text-xs text-ink flex items-center gap-2 min-w-0">
-              <span className="w-2 h-2 rounded-full bg-kiwi shrink-0" />
+              <Clock className="w-3.5 h-3.5 text-forest dark:text-kiwi shrink-0" aria-hidden="true" />
               <span className="truncate">
-                {t(lang, 'tableSessionOrders')}: <strong className="tabular-nums">#{sessionOrders[0].orderNumber}</strong> ({sessionOrders[0].status})
+                {t(lang, 'tableSessionOrders')}: <strong className="tabular-nums">#{sessionOrders[0].orderNumber}</strong> ·{' '}
+                <span className="capitalize">{sessionOrders[0].status}</span>
               </span>
             </div>
             <Link
@@ -643,7 +678,15 @@ export const CustomerMenuPage: React.FC = () => {
       )}
 
       {/* Printed Menu Cards */}
-      <main className="container-customer py-6">
+      <main className="container-customer py-6 space-y-6">
+        {resolvedFeatures.showAds && brandAds.length > 0 && (
+          <SponsoredAdBanner
+            ads={brandAds}
+            placement="menu_banner"
+            lang={lang}
+            hasAuthSession={Boolean(firebaseUser)}
+          />
+        )}
         {filteredItems.length === 0 ? (
           <div className="bg-card border border-hairline rounded-[6px] p-8 text-center space-y-3">
             <p className="text-sm text-muted">{t(lang, 'noSearchMatches')}</p>
@@ -685,11 +728,11 @@ export const CustomerMenuPage: React.FC = () => {
                     }`}
                   >
                     {item.imageUrl && (
-                      <img
+                      <SafeImage
                         src={item.imageUrl}
                         alt={lang === 'ur' && item.nameUr ? item.nameUr : item.nameEn}
-                        referrerPolicy="no-referrer"
-                        className="w-16 h-16 rounded-[6px] object-cover border border-hairline shrink-0"
+                        hideOnError
+                        className="w-20 h-20 rounded-[6px] object-cover border border-hairline shrink-0 bg-cream"
                       />
                     )}
                     <div className="flex-1 min-w-0 flex flex-col justify-between gap-3">
@@ -855,11 +898,21 @@ export const CustomerMenuPage: React.FC = () => {
         {optionItem && (
           <div dir={isRtl ? 'rtl' : 'ltr'} className="flex flex-col max-h-[88dvh]">
             <div className="px-4 pt-2 pb-3 border-b border-dashed border-hairline flex items-start justify-between gap-3 shrink-0">
-              <div>
-                <h3 className="font-display text-lg font-semibold text-ink">
-                  {lang === 'ur' && optionItem.nameUr ? optionItem.nameUr : optionItem.nameEn}
-                </h3>
-                <p className="text-xs text-muted tabular-nums">{formatRs(optionItem.price)}</p>
+              <div className="flex items-center gap-3 min-w-0">
+                {optionItem.imageUrl && (
+                  <SafeImage
+                    src={optionItem.imageUrl}
+                    alt={lang === 'ur' && optionItem.nameUr ? optionItem.nameUr : optionItem.nameEn}
+                    hideOnError
+                    className="w-14 h-14 rounded-[6px] object-cover border border-hairline shrink-0 bg-cream"
+                  />
+                )}
+                <div className="min-w-0">
+                  <h3 className="font-display text-lg font-semibold text-ink truncate">
+                    {lang === 'ur' && optionItem.nameUr ? optionItem.nameUr : optionItem.nameEn}
+                  </h3>
+                  <p className="text-xs text-muted tabular-nums">{formatRs(optionItem.price)}</p>
+                </div>
               </div>
               <button
                 type="button"

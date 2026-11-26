@@ -3,14 +3,20 @@ import { motion, useReducedMotion } from 'motion/react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
   ArrowLeft,
+  Award,
   BarChart3,
+  Bike,
   Building2,
+  CalendarClock,
   ChefHat,
   ChevronRight,
   ClipboardList,
+  Clock,
   CreditCard,
   LayoutDashboard,
+  Lock,
   LogOut,
+  MailCheck,
   Menu as MenuIcon,
   Moon,
   MoreHorizontal,
@@ -22,11 +28,13 @@ import {
   Sun,
   Users,
   UtensilsCrossed,
+  Wallet,
   X,
   type LucideIcon,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
+import { useToast } from '../../context/ToastContext';
 import { useUnsavedChanges } from '../../context/UnsavedChangesContext';
 import { PLATFORM_NAME, restaurant as mockRestaurant } from '../../lib/mock';
 import type { UserRole } from '../../types/models';
@@ -91,6 +99,41 @@ export function getRoleNavItems(role: UserRole): NavEntry[] {
           to: '/admin/inventory',
           matchPrefixes: ['/admin/inventory'],
           icon: PackageCheck,
+        },
+        {
+          key: 'delivery',
+          label: 'Delivery',
+          to: '/admin/delivery',
+          matchPrefixes: ['/admin/delivery'],
+          icon: Bike,
+        },
+        {
+          key: 'reservations',
+          label: 'Reservations',
+          to: '/admin/reservations',
+          matchPrefixes: ['/admin/reservations'],
+          icon: CalendarClock,
+        },
+        {
+          key: 'expenses',
+          label: 'Expenses',
+          to: '/admin/expenses',
+          matchPrefixes: ['/admin/expenses'],
+          icon: Wallet,
+        },
+        {
+          key: 'shifts',
+          label: 'Shifts & Cash',
+          to: '/admin/shifts',
+          matchPrefixes: ['/admin/shifts'],
+          icon: Clock,
+        },
+        {
+          key: 'loyalty',
+          label: 'Loyalty',
+          to: '/admin/loyalty',
+          matchPrefixes: ['/admin/loyalty'],
+          icon: Award,
         },
         {
           key: 'reports',
@@ -192,6 +235,7 @@ interface StaffShellProps {
   backTo?: string;
   backLabel?: string;
   headerActions?: React.ReactNode;
+  lockedNavKeys?: string[];
   hideChrome?: boolean;
   footer?: React.ReactNode;
   children: React.ReactNode;
@@ -206,22 +250,50 @@ export const StaffShell: React.FC<StaffShellProps> = ({
   backTo,
   backLabel = 'Back',
   headerActions,
+  lockedNavKeys,
   hideChrome = false,
   footer,
   children,
 }) => {
-  const { profile, signOut } = useAuth();
+  const { profile, firebaseUser, resendVerificationEmail, signOut } = useAuth();
   const { dark, toggleDark } = useTheme();
+  const { showToast } = useToast();
   const { confirmLeave, clearAllDirty } = useUnsavedChanges();
   const location = useLocation();
   const navigate = useNavigate();
   const [moreOpen, setMoreOpen] = useState(false);
+  const [verifyBannerDismissed, setVerifyBannerDismissed] = useState(false);
+  const [sendingVerify, setSendingVerify] = useState(false);
   const reduced = useReducedMotion();
+
+  const showVerifyBanner = Boolean(
+    firebaseUser &&
+      !firebaseUser.isAnonymous &&
+      !firebaseUser.emailVerified &&
+      !verifyBannerDismissed
+  );
+
+  const handleResendVerification = async () => {
+    setSendingVerify(true);
+    try {
+      await resendVerificationEmail();
+      showToast('Verification email sent. Please check your inbox.', 'success');
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : 'Unable to send verification email right now.',
+        'error'
+      );
+    } finally {
+      setSendingVerify(false);
+    }
+  };
 
   const navItems = useMemo(
     () => (profile ? getRoleNavItems(profile.role) : []),
     [profile]
   );
+
+  const lockedSet = useMemo(() => new Set(lockedNavKeys || []), [lockedNavKeys]);
 
   const isNavActive = (item: NavEntry): boolean => {
     if (item.to === '/pos') {
@@ -305,7 +377,7 @@ export const StaffShell: React.FC<StaffShellProps> = ({
                 type="button"
                 onClick={() => navigateSafe(item.to)}
                 aria-current={active ? 'page' : undefined}
-                className={`relative w-full min-h-[44px] px-3 py-2 rounded-[6px] text-sm font-medium flex items-center gap-3 text-left transition-colors focus-visible:outline-2 focus-visible:outline-forest btn-press ${
+                className={`relative w-full min-h-[44px] px-3 py-2 rounded-[6px] text-sm font-medium flex items-center gap-3 text-left transition-colors focus-visible:outline-2 focus-visible:outline-forest dark:focus-visible:outline-sunshine btn-press ${
                   active
                     ? 'text-white'
                     : 'text-ink hover:bg-cream border border-transparent hover:border-hairline'
@@ -324,7 +396,10 @@ export const StaffShell: React.FC<StaffShellProps> = ({
                   />
                 )}
                 <Icon className="w-4 h-4 shrink-0 relative z-10" />
-                <span className="truncate relative z-10">{item.label}</span>
+                <span className="truncate relative z-10 flex-1">{item.label}</span>
+                {lockedSet.has(item.key) && (
+                  <Lock className="w-3.5 h-3.5 shrink-0 relative z-10 opacity-60" aria-label="Disabled on plan" />
+                )}
               </button>
             );
           })}
@@ -464,6 +539,37 @@ export const StaffShell: React.FC<StaffShellProps> = ({
 
         {/* Page Content */}
         <main className="flex-1 container-staff py-6 pb-24 md:pb-8 min-w-0">
+          {showVerifyBanner && (
+            <div
+              role="status"
+              className="mb-4 bg-sunshine/25 dark:bg-carrot/15 border border-carrot rounded-[6px] px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs text-ink no-print"
+            >
+              <div className="flex items-center gap-2">
+                <MailCheck className="w-4 h-4 text-carrot shrink-0" />
+                <span>
+                  Your staff email (<strong>{firebaseUser?.email}</strong>) is not verified yet.
+                </span>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  disabled={sendingVerify}
+                  onClick={() => void handleResendVerification()}
+                  className="btn-secondary px-3 text-xs"
+                >
+                  {sendingVerify ? 'Sending...' : 'Resend verification email'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setVerifyBannerDismissed(true)}
+                  aria-label="Dismiss email verification reminder"
+                  className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center text-muted hover:text-ink"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+          )}
           <RouteTransition routeKey={location.pathname}>{children}</RouteTransition>
         </main>
 
@@ -588,7 +694,10 @@ export const StaffShell: React.FC<StaffShellProps> = ({
                     }
                   >
                     <Icon className="w-5 h-5 shrink-0" />
-                    <span>{item.label}</span>
+                    <span className="flex-1 text-left">{item.label}</span>
+                    {lockedSet.has(item.key) && (
+                      <Lock className="w-4 h-4 shrink-0 opacity-60" aria-label="Disabled on plan" />
+                    )}
                   </button>
                 );
               })}

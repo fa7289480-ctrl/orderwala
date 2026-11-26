@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Utensils } from 'lucide-react';
 import { PLATFORM_NAME, restaurant } from '../../lib/mock';
 
@@ -15,14 +15,23 @@ export const BrandLogo: React.FC<BrandLogoProps> = ({
   logoUrl,
   compact = false,
 }) => {
+  const [imgError, setImgError] = useState(false);
+
+  useEffect(() => {
+    setImgError(false);
+  }, [logoUrl]);
+
+  const showLogoImg = Boolean(logoUrl && logoUrl.trim() && !imgError);
+
   return (
     <div className="flex items-center gap-3 min-w-0">
-      {logoUrl ? (
+      {showLogoImg ? (
         <img
           src={logoUrl}
           alt={title}
           referrerPolicy="no-referrer"
-          className="w-10 h-10 rounded-full object-cover border border-hairline shrink-0"
+          onError={() => setImgError(true)}
+          className="w-10 h-10 rounded-full object-cover border border-hairline shrink-0 bg-card"
         />
       ) : (
         <div

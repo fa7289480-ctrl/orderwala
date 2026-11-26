@@ -3,11 +3,14 @@ import { motion, useReducedMotion } from 'motion/react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
   ArrowRightLeft,
+  Award,
+  Banknote,
   Bell,
   Check,
   Plus,
   Printer,
   ReceiptText,
+  RotateCcw,
   Volume2,
   VolumeX,
   X,
@@ -15,11 +18,13 @@ import {
 import { StaffShell, type BreadcrumbItem } from '../components/layout/StaffShell';
 import { BottomSheetModal, EASE_OUT } from '../components/shared/MotionPrimitives';
 import { ReceiptCard } from '../components/shared/ReceiptCard';
+import { SafeImage } from '../components/shared/SafeImage';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { useUnsavedChanges } from '../context/UnsavedChangesContext';
+import { resolveRestaurantFeatures } from '../lib/features';
 import { restaurant as mockRestaurant } from '../lib/mock';
-import { formatRs } from '../lib/pricing';
+import { computeCappedLoyaltyRedemption, formatRs } from '../lib/pricing';
 import {
   applyOrderDiscount,
   closeTableAndPay,
@@ -36,12 +41,22 @@ import {
   subscribeTables,
   timestampToMillis,
 } from '../services/firestoreService';
+import {
+  closeCashDrawer,
+  openCashDrawer,
+  processOrderRefund,
+  subscribeCashDrawers,
+  subscribeLoyaltyAccounts,
+} from '../services/operationsService';
 import { DEMO_RESTAURANT_ID } from '../services/seedService';
 import type {
+  CashDrawerSession,
   DiningTable,
+  LoyaltyAccount,
   MenuItem,
   Order,
   OrderItem,
+  OrderType,
   PaymentMethod,
   Plan,
   Restaurant,
@@ -97,19 +112,36 @@ export const WaiterPage: React.FC<WaiterPageProps> = ({ mode = 'waiter' }) => {
   const [orders, setOrders] = useState<Order[]>([]);
   const [requests, setRequests] = useState<ServiceRequest[]>([]);
   const [menuItems, setMenuItems] = useState<MenuItem[]>([]);
+  const [cashDrawers, setCashDrawers] = useState<CashDrawerSession[]>([]);
+  const [loyaltyAccounts, setLoyaltyAccounts] = useState<LoyaltyAccount[]>([]);
 
   const [soundOn, setSoundOn] = useState(true);
   const [nowMs, setNowMs] = useState(Date.now());
   const [showBillModal, setShowBillModal] = useState(false);
+  const [directBillOrders, setDirectBillOrders] = useState<Order[] | null>(null);
   const [paymentMethod, setPaymentMethod] = useState<Exclude<PaymentMethod, 'unpaid'>>('cash');
+  const [selectedLoyaltyId, setSelectedLoyaltyId] = useState('');
+  const [loyaltyPointsRedeem, setLoyaltyPointsRedeem] = useState('');
   const [showManualOrderModal, setShowManualOrderModal] = useState(false);
   const [manualItems, setManualItems] = useState<Record<string, number>>({});
   const [manualNote, setManualNote] = useState('');
+  const [manualOrderType, setManualOrderType] = useState<OrderType>('dine_in');
+  const [manualCustomerName, setManualCustomerName] = useState('');
+  const [manualCustomerPhone, setManualCustomerPhone] = useState('');
+  const [manualDeliveryAddress, setManualDeliveryAddress] = useState('');
   const [moveTargetId, setMoveTargetId] = useState('');
   const [discountAmount, setDiscountAmount] = useState('');
   const [discountReason, setDiscountReason] = useState('');
   const [orderStatusFilter, setOrderStatusFilter] = useState<string>('active');
   const [quickSheetTableId, setQuickSheetTableId] = useState<string | null>(null);
+  const [showOpenDrawerModal, setShowOpenDrawerModal] = useState(false);
+  const [drawerOpeningInput, setDrawerOpeningInput] = useState('5000');
+  const [showCloseDrawerModal, setShowCloseDrawerModal] = useState(false);
+  const [drawerClosingInput, setDrawerClosingInput] = useState('');
+  const [drawerClosingNotes, setDrawerClosingNotes] = useState('');
+  const [refundTargetOrder, setRefundTargetOrder] = useState<Order | null>(null);
+  const [refundAmountInput, setRefundAmountInput] = useState('');
+  const [refundReasonInput, setRefundReasonInput] = useState('');
   const [busy, setBusy] = useState(false);
 
   const knownReadyIds = useRef<Set<string>>(new Set());
@@ -159,14 +191,20 @@ export const WaiterPage: React.FC<WaiterPageProps> = ({ mode = 'waiter' }) => {
     });
     const u4 = subscribeServiceRequests(selectedRestId, setRequests);
     const u5 = subscribeMenuItems(selectedRestId, setMenuItems);
+    const u6 = subscribeLoyaltyAccounts(selectedRestId, setLoyaltyAccounts);
+    const canReadDrawer =
+      profile?.role === 'cashier' || profile?.role === 'owner' || profile?.role === 'super_admin';
+    const u7 = canReadDrawer ? subscribeCashDrawers(selectedRestId, setCashDrawers) : () => {};
     return () => {
       u1();
       u2();
       u3();
       u4();
       u5();
+      u6();
+      u7();
     };
-  }, [selectedRestId, soundOn]);
+  }, [selectedRestId, soundOn, profile?.role]);
 
   useEffect(() => {
     if (!restaurant?.planId) return;
@@ -258,19 +296,72 @@ export const WaiterPage: React.FC<WaiterPageProps> = ({ mode = 'waiter' }) => {
     return items.sort((a, b) => b.timeMs - a.timeMs).slice(0, 12);
   }, [openRequests, orders]);
 
+  const openDrawer = useMemo(
+    () => cashDrawers.find((d) => d.status === 'open') || null,
+    [cashDrawers]
+  );
+
+  const nonDineInActiveOrders = useMemo(
+    () =>
+      orders.filter(
+        (o) =>
+          o.orderType &&
+          o.orderType !== 'dine_in' &&
+          o.status !== 'completed' &&
+          o.status !== 'cancelled'
+      ),
+    [orders]
+  );
+
+  const billTargetOrders = useMemo(
+    () => directBillOrders ?? selectedTableOrders,
+    [directBillOrders, selectedTableOrders]
+  );
+
+  const billTargetLabel = useMemo(() => {
+    if (directBillOrders && directBillOrders.length > 0) {
+      return directBillOrders[0].tableLabel;
+    }
+    return selectedTable ? `Table ${selectedTable.label}` : 'Counter';
+  }, [directBillOrders, selectedTable]);
+
   const combinedBillItems: OrderItem[] = useMemo(
-    () => selectedTableOrders.flatMap((o) => o.items),
-    [selectedTableOrders]
+    () => billTargetOrders.flatMap((o) => o.items),
+    [billTargetOrders]
   );
 
   const billSummary = useMemo(() => {
-    const subtotal = selectedTableOrders.reduce((s, o) => s + o.subtotal, 0);
-    const tax = selectedTableOrders.reduce((s, o) => s + o.tax, 0);
-    const serviceCharge = selectedTableOrders.reduce((s, o) => s + o.serviceCharge, 0);
-    const discount = selectedTableOrders.reduce((s, o) => s + o.discount, 0);
-    const total = selectedTableOrders.reduce((s, o) => s + o.total, 0);
+    const subtotal = billTargetOrders.reduce((s, o) => s + o.subtotal, 0);
+    const tax = billTargetOrders.reduce((s, o) => s + o.tax, 0);
+    const serviceCharge = billTargetOrders.reduce((s, o) => s + o.serviceCharge, 0);
+    const discount = billTargetOrders.reduce((s, o) => s + o.discount, 0);
+    const total = billTargetOrders.reduce((s, o) => s + o.total, 0);
     return { subtotal, tax, serviceCharge, discount, total };
-  }, [selectedTableOrders]);
+  }, [billTargetOrders]);
+
+  const selectedLoyalty = useMemo(
+    () => loyaltyAccounts.find((a) => a.id === selectedLoyaltyId) || null,
+    [loyaltyAccounts, selectedLoyaltyId]
+  );
+
+  const canApplyPointsDiscount = Boolean(
+    restaurant?.allowWaiterDiscount || profile?.role === 'owner' || profile?.role === 'super_admin'
+  );
+
+  const loyaltyRedemption = useMemo(() => {
+    if (!selectedLoyalty || !canApplyPointsDiscount) {
+      return { redeemedPoints: 0, discountRs: 0, allocations: [] };
+    }
+    return computeCappedLoyaltyRedemption({
+      availablePoints: selectedLoyalty.points,
+      requestedPoints: Number(loyaltyPointsRedeem) || 0,
+      billOrders: billTargetOrders,
+      pointValueRs: 5,
+    });
+  }, [selectedLoyalty, canApplyPointsDiscount, loyaltyPointsRedeem, billTargetOrders]);
+
+  const parsedRedeemPoints = loyaltyRedemption.redeemedPoints;
+  const loyaltyDiscountRs = loyaltyRedemption.discountRs;
 
   const filteredOrders = useMemo(() => {
     return orders.filter((o) => {
@@ -282,9 +373,20 @@ export const WaiterPage: React.FC<WaiterPageProps> = ({ mode = 'waiter' }) => {
     });
   }, [orders, orderStatusFilter]);
 
+  const canManageRefundAndDrawer =
+    profile?.role === 'cashier' || profile?.role === 'owner' || profile?.role === 'super_admin';
+
   const handleManualOrderSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!restaurant || !selectedTable) return;
+    if (!restaurant) return;
+    if (manualOrderType === 'dine_in' && !selectedTable) {
+      showToast('Select a dining table first or choose Takeaway / Delivery.', 'error');
+      return;
+    }
+    if (manualOrderType === 'delivery' && !manualDeliveryAddress.trim()) {
+      showToast('Enter a delivery address for delivery orders.', 'error');
+      return;
+    }
     const chosen: OrderItem[] = [];
     for (const item of menuItems) {
       const qty = manualItems[item.id] || 0;
@@ -301,21 +403,46 @@ export const WaiterPage: React.FC<WaiterPageProps> = ({ mode = 'waiter' }) => {
     if (chosen.length === 0) return;
     setBusy(true);
     try {
+      const isDineIn = manualOrderType === 'dine_in' && selectedTable;
+      const targetTableId = isDineIn
+        ? selectedTable.id
+        : manualOrderType === 'delivery'
+        ? 'counter_delivery'
+        : 'counter_takeaway';
+      const targetTableLabel = isDineIn
+        ? selectedTable.label
+        : manualOrderType === 'delivery'
+        ? 'DELIVERY'
+        : 'TAKEAWAY';
+
       await placeOrder({
         restaurantId: restaurant.id,
-        tableId: selectedTable.id,
-        tableLabel: selectedTable.label,
-        sessionId: selectedTable.activeSessionId || `waiter_${Date.now()}`,
+        tableId: targetTableId,
+        tableLabel: targetTableLabel,
+        sessionId: isDineIn
+          ? selectedTable.activeSessionId || `waiter_${Date.now()}`
+          : `pos_${manualOrderType}_${Date.now()}`,
         items: chosen,
         kitchenNote: manualNote,
-        source: 'waiter',
-        guests: Math.max(1, selectedTable.guests || 2),
+        source: mode === 'pos' ? 'pos' : 'waiter',
+        orderType: manualOrderType,
+        customerName: manualCustomerName.trim() || undefined,
+        customerPhone: manualCustomerPhone.trim() || undefined,
+        deliveryAddress:
+          manualOrderType === 'delivery' ? manualDeliveryAddress.trim() : undefined,
+        idempotencyKey: crypto.randomUUID(),
+        guests: isDineIn ? Math.max(1, selectedTable.guests || 2) : 1,
       });
       setManualItems({});
       setManualNote('');
+      setManualCustomerName('');
+      setManualCustomerPhone('');
+      setManualDeliveryAddress('');
       setDirtyKey('waiter-manual-order', false);
       setShowManualOrderModal(false);
-      showToast(`Order sent to kitchen for ${selectedTable.label}.`, 'success');
+      showToast(`Order sent to kitchen (${targetTableLabel}).`, 'success');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Unable to send order.', 'error');
     } finally {
       setBusy(false);
     }
@@ -325,6 +452,9 @@ export const WaiterPage: React.FC<WaiterPageProps> = ({ mode = 'waiter' }) => {
     confirmLeave(() => {
       setManualItems({});
       setManualNote('');
+      setManualCustomerName('');
+      setManualCustomerPhone('');
+      setManualDeliveryAddress('');
       setShowManualOrderModal(false);
     });
   };
@@ -343,6 +473,8 @@ export const WaiterPage: React.FC<WaiterPageProps> = ({ mode = 'waiter' }) => {
       setDiscountAmount('');
       setDiscountReason('');
       showToast('Discount applied to order.', 'success');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Unable to apply discount.', 'error');
     } finally {
       setBusy(false);
     }
@@ -363,23 +495,147 @@ export const WaiterPage: React.FC<WaiterPageProps> = ({ mode = 'waiter' }) => {
       setMoveTargetId('');
       showToast(`Moved ${selectedTable.label} to ${target.label}.`, 'success');
       navigate(`${baseTablesPath}/${target.id}`);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Unable to move table.', 'error');
     } finally {
       setBusy(false);
     }
   };
 
+  const handleServeOrder = async (orderId: string) => {
+    try {
+      await serveOrder(orderId);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Unable to mark order served.', 'error');
+    }
+  };
+
+  const handleResolveRequest = async (requestId: string) => {
+    try {
+      await resolveServiceRequest(requestId);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Unable to resolve request.', 'error');
+    }
+  };
+
   const handleCloseTable = async () => {
-    if (!selectedTable) return;
+    if (billTargetOrders.length === 0) return;
     setBusy(true);
     try {
+      const allocByOrderId = new Map(
+        loyaltyRedemption.allocations.map((a) => [a.orderId, a])
+      );
+      if (loyaltyRedemption.discountRs > 0) {
+        for (const alloc of loyaltyRedemption.allocations) {
+          const targetOrd = billTargetOrders.find((o) => o.id === alloc.orderId);
+          if (!targetOrd) continue;
+          await applyOrderDiscount({
+            order: targetOrd,
+            discountRupees: alloc.nextDiscountRs,
+            reason: `Loyalty points (${loyaltyRedemption.redeemedPoints} pts)`,
+          });
+        }
+      }
+      const settledOrders = billTargetOrders.map((ord) => {
+        const alloc = allocByOrderId.get(ord.id);
+        return alloc
+          ? { ...ord, discount: alloc.nextDiscountRs, total: alloc.nextTotalRs }
+          : ord;
+      });
+      const syntheticTable: DiningTable = selectedTable || {
+        id: billTargetOrders[0].tableId,
+        restaurantId: billTargetOrders[0].restaurantId,
+        label: billTargetOrders[0].tableLabel,
+        seats: 1,
+        status: 'occupied',
+        guests: 1,
+        seatedAt: null,
+        activeSessionId: billTargetOrders[0].sessionId,
+        qrUrl: '',
+      };
       await closeTableAndPay({
-        table: selectedTable,
-        ordersToClose: selectedTableOrders,
+        table: syntheticTable,
+        ordersToClose: settledOrders,
         paymentMethod,
+        loyaltyAccountId: selectedLoyalty?.id,
+        pointsRedeemed: loyaltyRedemption.redeemedPoints,
+        openDrawerId: openDrawer?.id,
       });
       setShowBillModal(false);
-      showToast(`${selectedTable.label} marked paid (${paymentMethod}) and closed.`, 'success');
-      if (routeTableId) navigate(baseTablesPath);
+      setDirectBillOrders(null);
+      setSelectedLoyaltyId('');
+      setLoyaltyPointsRedeem('');
+      showToast(`${billTargetLabel} marked paid (${paymentMethod}) and closed.`, 'success');
+      if (routeTableId && !directBillOrders) navigate(baseTablesPath);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Unable to settle payment.', 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleOpenDrawerSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!restaurant || !profile) return;
+    setBusy(true);
+    try {
+      await openCashDrawer({
+        restaurantId: restaurant.id,
+        openingCash: Number(drawerOpeningInput) || 0,
+        actor: profile,
+      });
+      setShowOpenDrawerModal(false);
+      showToast('Cash drawer opened for shift.', 'success');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Unable to open cash drawer.', 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleCloseDrawerSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!openDrawer) return;
+    setBusy(true);
+    try {
+      const actual = Number(drawerClosingInput) || 0;
+      await closeCashDrawer({
+        drawerId: openDrawer.id,
+        closingCashActual: actual,
+        notes: drawerClosingNotes,
+      });
+      const variance = actual - openDrawer.expectedCash;
+      setShowCloseDrawerModal(false);
+      setDrawerClosingInput('');
+      setDrawerClosingNotes('');
+      showToast(
+        `Drawer closed. Variance: ${variance >= 0 ? '+' : ''}${formatRs(variance)}`,
+        variance === 0 ? 'success' : 'error'
+      );
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Unable to close cash drawer.', 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRefundSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!refundTargetOrder || !profile) return;
+    setBusy(true);
+    try {
+      await processOrderRefund({
+        orderId: refundTargetOrder.id,
+        amount: Number(refundAmountInput) || 0,
+        reason: refundReasonInput,
+        actor: profile,
+      });
+      showToast(`Refund recorded for Order #${refundTargetOrder.orderNumber}.`, 'success');
+      setRefundTargetOrder(null);
+      setRefundAmountInput('');
+      setRefundReasonInput('');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Unable to process refund.', 'error');
     } finally {
       setBusy(false);
     }
@@ -423,6 +679,19 @@ export const WaiterPage: React.FC<WaiterPageProps> = ({ mode = 'waiter' }) => {
           ))}
         </select>
       )}
+      {mode === 'pos' && (
+        <button
+          type="button"
+          onClick={() => {
+            setManualOrderType('takeaway');
+            setShowManualOrderModal(true);
+          }}
+          className="btn-primary text-xs"
+        >
+          <Plus className="w-4 h-4 shrink-0" />
+          New counter order
+        </button>
+      )}
       <button
         type="button"
         onClick={() => setSoundOn((s) => !s)}
@@ -445,14 +714,14 @@ export const WaiterPage: React.FC<WaiterPageProps> = ({ mode = 'waiter' }) => {
       backLabel={mode === 'pos' ? 'All POS tables' : 'All tables'}
       headerActions={headerActions}
     >
-      {plan && !plan.hasWaiterDashboard && mode === 'waiter' ? (
+      {!resolveRestaurantFeatures(plan, restaurant).hasWaiterDashboard && (plan || restaurant?.featureOverrides) && mode === 'waiter' ? (
         <div className="max-w-3xl mx-auto py-8">
           <div className="bg-card border border-hairline rounded-[6px] p-8 text-center space-y-3">
             <h2 className="font-display text-2xl font-semibold text-ink">
-              Waiter Station requires Pro Plan
+              Waiter Station is Disabled
             </h2>
             <p className="text-sm text-muted">
-              Upgrade {restaurant?.name} to Pro (Rs 9,999/mo) to unlock live floor tables, service requests, and table billing.
+              {restaurant?.name} is currently on the <strong>{plan?.name || 'current'}</strong> plan. Upgrade your plan or ask the platform Super Admin to enable live floor tables, service requests, and table billing.
             </p>
           </div>
         </div>
@@ -487,7 +756,7 @@ export const WaiterPage: React.FC<WaiterPageProps> = ({ mode = 'waiter' }) => {
                       </button>
                       <button
                         type="button"
-                        onClick={() => void resolveServiceRequest(req.id)}
+                        onClick={() => void handleResolveRequest(req.id)}
                         className="btn-primary px-3 text-xs"
                       >
                         <Check className="w-4 h-4 shrink-0" />
@@ -563,20 +832,32 @@ export const WaiterPage: React.FC<WaiterPageProps> = ({ mode = 'waiter' }) => {
                           {ord.tableLabel} · #{ord.orderNumber}
                         </div>
                         <div className="text-xs text-muted capitalize">
-                          Source: {ord.source} · {ord.paymentStatus}
+                          {(ord.orderType || 'dine_in').replace('_', ' ')} · {ord.source} · {ord.paymentStatus}
                         </div>
+                        {ord.customerName && (
+                          <div className="text-xs text-muted truncate">
+                            {ord.customerName}{ord.customerPhone ? ` · ${ord.customerPhone}` : ''}
+                          </div>
+                        )}
                       </div>
-                      <span
-                        className={`px-2.5 py-1 rounded-[4px] text-xs font-semibold ${
-                          ord.status === 'ready'
-                            ? 'bg-kiwi text-forest'
-                            : ord.status === 'cancelled'
-                            ? 'bg-tomato text-white'
-                            : 'bg-cream border border-hairline text-ink'
-                        }`}
-                      >
-                        {ord.status}
-                      </span>
+                      <div className="flex flex-col items-end gap-1">
+                        <span
+                          className={`px-2.5 py-1 rounded-[4px] text-xs font-semibold ${
+                            ord.status === 'ready'
+                              ? 'bg-kiwi text-forest'
+                              : ord.status === 'cancelled'
+                              ? 'bg-tomato text-white'
+                              : 'bg-cream border border-hairline text-ink'
+                          }`}
+                        >
+                          {ord.status}
+                        </span>
+                        {ord.refundStatus && ord.refundStatus !== 'none' && (
+                          <span className="px-2 py-0.5 rounded-[4px] text-[11px] font-semibold bg-tomato/15 text-tomato">
+                            Refunded {formatRs(ord.refundAmount || 0)}
+                          </span>
+                        )}
+                      </div>
                     </div>
 
                     <ul className="space-y-1 text-xs">
@@ -598,23 +879,57 @@ export const WaiterPage: React.FC<WaiterPageProps> = ({ mode = 'waiter' }) => {
                     <span className="font-display font-semibold text-base text-carrot tabular-nums">
                       {formatRs(ord.total)}
                     </span>
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => navigate(`${baseTablesPath}/${ord.tableId}`)}
-                        className="btn-secondary px-3 text-xs"
-                      >
-                        Table
-                      </button>
+                    <div className="flex items-center gap-2 flex-wrap justify-end">
+                      {(!ord.orderType || ord.orderType === 'dine_in') ? (
+                        <button
+                          type="button"
+                          onClick={() => navigate(`${baseTablesPath}/${ord.tableId}`)}
+                          className="btn-secondary px-3 text-xs"
+                        >
+                          Table
+                        </button>
+                      ) : (
+                        ord.paymentStatus === 'unpaid' &&
+                        ord.status !== 'cancelled' && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setDirectBillOrders([ord]);
+                              setShowBillModal(true);
+                            }}
+                            className="btn-secondary px-3 text-xs"
+                          >
+                            <ReceiptText className="w-3.5 h-3.5 shrink-0" />
+                            Pay
+                          </button>
+                        )
+                      )}
                       {ord.status === 'ready' && (
                         <button
                           type="button"
-                          onClick={() => void serveOrder(ord.id)}
+                          onClick={() => void handleServeOrder(ord.id)}
                           className="btn-primary px-3 text-xs font-semibold"
                         >
                           Serve now
                         </button>
                       )}
+                      {canManageRefundAndDrawer &&
+                        ord.status === 'completed' &&
+                        ord.paymentStatus === 'paid' &&
+                        (!ord.refundStatus || ord.refundStatus === 'none') && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setRefundTargetOrder(ord);
+                              setRefundAmountInput(String(ord.total));
+                              setRefundReasonInput('');
+                            }}
+                            className="btn-secondary px-3 text-xs text-tomato border-tomato/40"
+                          >
+                            <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+                            Refund
+                          </button>
+                        )}
                     </div>
                   </div>
                 </motion.article>
@@ -623,7 +938,115 @@ export const WaiterPage: React.FC<WaiterPageProps> = ({ mode = 'waiter' }) => {
           )}
         </div>
       ) : (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        <div className="space-y-6">
+          {/* POS Cash Drawer Control Bar */}
+          {mode === 'pos' && canManageRefundAndDrawer && (
+            <section className="bg-card border border-hairline rounded-[6px] p-4 flex flex-wrap items-center justify-between gap-3 no-print">
+              <div className="flex items-center gap-3">
+                <Banknote className="w-5 h-5 text-forest dark:text-kiwi shrink-0" />
+                {openDrawer ? (
+                  <div className="text-xs space-y-0.5">
+                    <div className="font-semibold text-ink">
+                      Cash Drawer Open · {openDrawer.cashierName}
+                    </div>
+                    <div className="text-muted tabular-nums">
+                      Opening {formatRs(openDrawer.openingCash)} · Cash sales {formatRs(openDrawer.cashSalesRecorded)} · Expected{' '}
+                      <strong className="text-ink">{formatRs(openDrawer.expectedCash)}</strong>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="text-xs">
+                    <div className="font-semibold text-ink">Cash Drawer Closed</div>
+                    <div className="text-muted">Open a register float before recording cash settlements.</div>
+                  </div>
+                )}
+              </div>
+              {openDrawer ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDrawerClosingInput(String(openDrawer.expectedCash));
+                    setShowCloseDrawerModal(true);
+                  }}
+                  className="btn-secondary text-xs"
+                >
+                  Close & Count Drawer
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setShowOpenDrawerModal(true)}
+                  className="btn-primary text-xs"
+                >
+                  Open Cash Drawer
+                </button>
+              )}
+            </section>
+          )}
+
+          {/* POS Takeaway / Delivery Active Queue */}
+          {mode === 'pos' && nonDineInActiveOrders.length > 0 && (
+            <section className="bg-card border border-hairline rounded-[6px] p-4 space-y-3 no-print">
+              <div className="flex items-center justify-between border-b border-dashed border-hairline pb-2">
+                <h2 className="font-display text-base font-semibold text-ink">
+                  Takeaway & Delivery Queue ({nonDineInActiveOrders.length})
+                </h2>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                {nonDineInActiveOrders.map((ord) => (
+                  <div
+                    key={ord.id}
+                    className="border border-hairline bg-cream rounded-[6px] p-3 flex flex-col justify-between gap-2 text-xs"
+                  >
+                    <div>
+                      <div className="flex items-center justify-between gap-2 font-semibold text-ink tabular-nums">
+                        <span>
+                          #{ord.orderNumber} · {ord.tableLabel}
+                        </span>
+                        <span className="px-2 py-0.5 rounded-[4px] bg-card border border-hairline">
+                          {ord.status}
+                        </span>
+                      </div>
+                      {ord.customerName && (
+                        <div className="text-muted mt-1">
+                          {ord.customerName} {ord.customerPhone ? `· ${ord.customerPhone}` : ''}
+                        </div>
+                      )}
+                      {ord.deliveryAddress && (
+                        <div className="text-muted truncate">{ord.deliveryAddress}</div>
+                      )}
+                    </div>
+                    <div className="flex items-center justify-between gap-2 pt-2 border-t border-dashed border-hairline">
+                      <span className="font-semibold text-carrot tabular-nums">{formatRs(ord.total)}</span>
+                      <div className="flex items-center gap-2">
+                        {ord.status === 'ready' && (
+                          <button
+                            type="button"
+                            onClick={() => void handleServeOrder(ord.id)}
+                            className="btn-secondary px-2.5 text-xs"
+                          >
+                            Dispatch
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setDirectBillOrders([ord]);
+                            setShowBillModal(true);
+                          }}
+                          className="btn-primary px-2.5 text-xs"
+                        >
+                          Pay
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           {/* Left: Tables Grid + Notifications */}
           <div
             className={`lg:col-span-7 space-y-6 no-print ${
@@ -663,7 +1086,7 @@ export const WaiterPage: React.FC<WaiterPageProps> = ({ mode = 'waiter' }) => {
                         </button>
                         <button
                           type="button"
-                          onClick={() => void resolveServiceRequest(req.id)}
+                          onClick={() => void handleResolveRequest(req.id)}
                           className="btn-primary px-3 text-xs"
                         >
                           <Check className="w-4 h-4 shrink-0" />
@@ -719,24 +1142,25 @@ export const WaiterPage: React.FC<WaiterPageProps> = ({ mode = 'waiter' }) => {
                     <div className="flex items-center justify-between gap-2 w-full">
                       <span className="font-display font-semibold text-lg">{table.label}</span>
                       <span
-                        className={`w-2.5 h-2.5 rounded-full shrink-0 ${
-                          hasCall
-                            ? 'bg-tomato pulse-alert-subtle'
+                        className={`text-[11px] font-semibold shrink-0 ${
+                          isSelected
+                            ? 'text-forest'
+                            : hasCall
+                            ? 'text-tomato'
                             : hasReady
-                            ? 'bg-kiwi'
+                            ? 'text-forest dark:text-kiwi'
                             : table.status === 'needs_bill'
-                            ? 'bg-carrot'
-                            : table.status === 'occupied'
-                            ? 'bg-forest'
-                            : 'bg-hairline'
+                            ? 'text-carrot'
+                            : 'text-muted'
                         }`}
-                      />
+                      >
+                        {statusLabel}
+                      </span>
                     </div>
                     <div className="mt-2">
-                      <div className="text-xs font-medium">{statusLabel}</div>
                       <div
-                        className={`mt-1 text-xs tabular-nums ${
-                          isSelected ? 'text-forest/80' : 'text-muted'
+                        className={`text-xs tabular-nums ${
+                          isSelected ? 'text-forest/85 font-medium' : 'text-muted'
                         }`}
                       >
                         {table.status === 'free'
@@ -775,12 +1199,12 @@ export const WaiterPage: React.FC<WaiterPageProps> = ({ mode = 'waiter' }) => {
                         onClick={() => navigate(`${baseTablesPath}/${n.tableId}`)}
                         className="flex items-center gap-2 text-ink text-left hover:underline min-h-[36px]"
                       >
-                        <span
-                          className={`w-2 h-2 rounded-full shrink-0 ${
-                            n.urgent ? 'bg-tomato pulse-alert-subtle' : 'bg-kiwi'
-                          }`}
-                        />
-                        {n.title}
+                        {n.urgent ? (
+                          <Bell className="w-3.5 h-3.5 text-tomato shrink-0" aria-hidden="true" />
+                        ) : (
+                          <Check className="w-3.5 h-3.5 text-forest dark:text-kiwi shrink-0" aria-hidden="true" />
+                        )}
+                        <span>{n.title}</span>
                       </button>
                       <span className="text-muted tabular-nums shrink-0 text-end">
                         {new Date(n.timeMs).toLocaleTimeString([], {
@@ -818,7 +1242,10 @@ export const WaiterPage: React.FC<WaiterPageProps> = ({ mode = 'waiter' }) => {
                   </div>
                   <button
                     type="button"
-                    onClick={() => setShowManualOrderModal(true)}
+                    onClick={() => {
+                      setManualOrderType('dine_in');
+                      setShowManualOrderModal(true);
+                    }}
                     className="btn-primary text-xs"
                   >
                     <Plus className="w-4 h-4 shrink-0" />
@@ -840,7 +1267,7 @@ export const WaiterPage: React.FC<WaiterPageProps> = ({ mode = 'waiter' }) => {
                         </span>
                         <button
                           type="button"
-                          onClick={() => void resolveServiceRequest(req.id)}
+                          onClick={() => void handleResolveRequest(req.id)}
                           className="btn-primary px-3 text-xs"
                         >
                           <Check className="w-4 h-4 shrink-0" />
@@ -891,7 +1318,7 @@ export const WaiterPage: React.FC<WaiterPageProps> = ({ mode = 'waiter' }) => {
                         {ord.status === 'ready' && (
                           <button
                             type="button"
-                            onClick={() => void serveOrder(ord.id)}
+                            onClick={() => void handleServeOrder(ord.id)}
                             className="btn-primary w-full text-xs font-semibold"
                           >
                             Serve now
@@ -963,7 +1390,10 @@ export const WaiterPage: React.FC<WaiterPageProps> = ({ mode = 'waiter' }) => {
 
                     <button
                       type="button"
-                      onClick={() => setShowBillModal(true)}
+                      onClick={() => {
+                        setDirectBillOrders(null);
+                        setShowBillModal(true);
+                      }}
                       className="btn-primary w-full"
                     >
                       <ReceiptText className="w-4 h-4 shrink-0" />
@@ -974,29 +1404,36 @@ export const WaiterPage: React.FC<WaiterPageProps> = ({ mode = 'waiter' }) => {
               </div>
             )}
           </aside>
+          </div>
         </div>
       )}
 
       {/* Bill & Payment Modal / Bottom Sheet */}
       <BottomSheetModal
-        open={Boolean(showBillModal && selectedTable)}
-        onClose={() => setShowBillModal(false)}
-        ariaLabel={selectedTable ? `Table ${selectedTable.label} Final Bill` : 'Final Bill'}
+        open={Boolean(showBillModal && billTargetOrders.length > 0)}
+        onClose={() => {
+          setShowBillModal(false);
+          setDirectBillOrders(null);
+        }}
+        ariaLabel={`${billTargetLabel} Final Bill`}
         maxWidthClass="sm:max-w-md"
         isPrintSheet
       >
-        {selectedTable && (
+        {billTargetOrders.length > 0 && (
           <div
             className="p-4 sm:p-6 space-y-4 overflow-y-auto flex-1 print-sheet"
             style={{ paddingBottom: 'max(1rem, env(safe-area-inset-bottom))' }}
           >
             <div className="flex items-center justify-between no-print">
               <h3 className="font-display text-lg font-semibold text-ink">
-                Table {selectedTable.label} Final Bill
+                {billTargetLabel} Final Bill
               </h3>
               <button
                 type="button"
-                onClick={() => setShowBillModal(false)}
+                onClick={() => {
+                  setShowBillModal(false);
+                  setDirectBillOrders(null);
+                }}
                 aria-label="Close bill modal"
                 className="min-h-[44px] min-w-[44px] flex items-center justify-center text-muted hover:text-ink btn-press"
               >
@@ -1006,16 +1443,59 @@ export const WaiterPage: React.FC<WaiterPageProps> = ({ mode = 'waiter' }) => {
 
             <ReceiptCard
               title={restaurant?.name || mockRestaurant.name}
-              subtitle={`Table ${selectedTable.label}`}
+              subtitle={billTargetLabel}
               items={combinedBillItems}
               subtotal={billSummary.subtotal}
               tax={billSummary.tax}
               taxRate={restaurant?.taxRate ?? 16}
               serviceCharge={billSummary.serviceCharge}
-              discount={billSummary.discount}
-              total={billSummary.total}
+              discount={billSummary.discount + loyaltyDiscountRs}
+              total={Math.max(0, billSummary.total - loyaltyDiscountRs)}
               footerText={restaurant?.receiptFooter}
             />
+
+            {loyaltyAccounts.length > 0 && (
+              <div className="space-y-2 border-t border-dashed border-hairline pt-3 no-print">
+                <div className="flex items-center gap-1.5 text-xs font-semibold text-ink">
+                  <Award className="w-4 h-4 text-forest dark:text-kiwi shrink-0" />
+                  Customer Loyalty (1 pt per Rs 100 spent)
+                </div>
+                <select
+                  aria-label="Select loyalty member"
+                  value={selectedLoyaltyId}
+                  onChange={(e) => {
+                    setSelectedLoyaltyId(e.target.value);
+                    setLoyaltyPointsRedeem('');
+                  }}
+                  className="input-field text-xs"
+                >
+                  <option value="">No loyalty member attached</option>
+                  {loyaltyAccounts.map((acc) => (
+                    <option key={acc.id} value={acc.id}>
+                      {acc.customerName} ({acc.phone}) · {acc.points} pts
+                    </option>
+                  ))}
+                </select>
+                {selectedLoyalty && canApplyPointsDiscount && selectedLoyalty.points > 0 && (
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="number"
+                      min={0}
+                      max={selectedLoyalty.points}
+                      placeholder={`Redeem pts (1 pt = Rs 5, max ${selectedLoyalty.points})`}
+                      value={loyaltyPointsRedeem}
+                      onChange={(e) => setLoyaltyPointsRedeem(e.target.value)}
+                      className="input-field flex-1 text-xs tabular-nums"
+                    />
+                    {loyaltyDiscountRs > 0 && (
+                      <span className="text-xs font-semibold text-forest dark:text-kiwi shrink-0 tabular-nums">
+                        -{formatRs(loyaltyDiscountRs)}
+                      </span>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
 
             <div className="space-y-2 no-print">
               <div className="text-xs font-semibold text-ink">Record payment method</div>
@@ -1052,105 +1532,329 @@ export const WaiterPage: React.FC<WaiterPageProps> = ({ mode = 'waiter' }) => {
                 onClick={() => void handleCloseTable()}
                 className="btn-primary flex-1 font-semibold"
               >
-                Close table & mark paid
+                {busy ? 'Settling...' : 'Close & mark paid'}
               </button>
             </div>
           </div>
         )}
       </BottomSheetModal>
 
-      {/* Waiter Manual Order Sheet */}
+      {/* Waiter / POS Manual Order Sheet */}
       <BottomSheetModal
-        open={Boolean(showManualOrderModal && selectedTable)}
+        open={Boolean(showManualOrderModal && (selectedTable || manualOrderType !== 'dine_in'))}
         onClose={closeManualModalSafe}
         ariaLabel="Take manual order"
         maxWidthClass="sm:max-w-lg"
       >
-        {selectedTable && (
-          <form
-            onSubmit={handleManualOrderSubmit}
-            className="p-4 sm:p-6 space-y-4 max-h-[88dvh] flex flex-col"
-            style={{ paddingBottom: 'max(1rem, env(safe-area-inset-bottom))' }}
-          >
-            <div className="flex items-center justify-between border-b border-dashed border-hairline pb-3 shrink-0">
-              <h3 className="font-display text-lg font-semibold text-ink">
-                New {mode === 'pos' ? 'POS' : 'Waiter'} Order · {selectedTable.label}
-              </h3>
-              <button
-                type="button"
-                onClick={closeManualModalSafe}
-                aria-label="Close order modal"
-                className="min-h-[44px] min-w-[44px] flex items-center justify-center text-muted hover:text-ink btn-press"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
+        <form
+          onSubmit={handleManualOrderSubmit}
+          className="p-4 sm:p-6 space-y-4 max-h-[88dvh] flex flex-col"
+          style={{ paddingBottom: 'max(1rem, env(safe-area-inset-bottom))' }}
+        >
+          <div className="flex items-center justify-between border-b border-dashed border-hairline pb-3 shrink-0">
+            <h3 className="font-display text-lg font-semibold text-ink">
+              New {mode === 'pos' ? 'POS' : 'Waiter'} Order ·{' '}
+              {manualOrderType === 'dine_in' && selectedTable ? (
+                selectedTable.label
+              ) : (
+                <span className="capitalize">{manualOrderType.replace('_', ' ')}</span>
+              )}
+            </h3>
+            <button
+              type="button"
+              onClick={closeManualModalSafe}
+              aria-label="Close order modal"
+              className="min-h-[44px] min-w-[44px] flex items-center justify-center text-muted hover:text-ink btn-press"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
 
-            <div className="space-y-2 flex-1 overflow-y-auto pe-1">
-              {menuItems
-                .filter((m) => m.available)
-                .map((m) => {
-                  const qty = manualItems[m.id] || 0;
-                  return (
-                    <div
-                      key={m.id}
-                      className="flex items-center justify-between gap-3 py-2 border-b border-dotted border-hairline text-sm"
-                    >
+          <div className="grid grid-cols-3 gap-2 shrink-0">
+            {(
+              [
+                ['dine_in', 'Dine In'],
+                ['takeaway', 'Takeaway'],
+                ['delivery', 'Delivery'],
+              ] as const
+            ).map(([tVal, tLabel]) => (
+              <button
+                key={tVal}
+                type="button"
+                disabled={tVal === 'dine_in' && !selectedTable}
+                onClick={() => setManualOrderType(tVal)}
+                className={
+                  manualOrderType === tVal
+                    ? 'btn-primary text-xs'
+                    : 'btn-secondary bg-cream text-xs'
+                }
+              >
+                {tLabel}
+              </button>
+            ))}
+          </div>
+
+          {manualOrderType !== 'dine_in' && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 shrink-0 text-xs">
+              <input
+                type="text"
+                placeholder="Customer name"
+                value={manualCustomerName}
+                onChange={(e) => setManualCustomerName(e.target.value)}
+                className="input-field"
+              />
+              <input
+                type="tel"
+                placeholder="Phone (e.g. 0300...)"
+                value={manualCustomerPhone}
+                onChange={(e) => setManualCustomerPhone(e.target.value)}
+                className="input-field"
+              />
+              {manualOrderType === 'delivery' && (
+                <input
+                  type="text"
+                  required
+                  placeholder="Delivery street address"
+                  value={manualDeliveryAddress}
+                  onChange={(e) => setManualDeliveryAddress(e.target.value)}
+                  className="input-field sm:col-span-2"
+                />
+              )}
+            </div>
+          )}
+
+          <div className="space-y-2 flex-1 overflow-y-auto pe-1">
+            {menuItems
+              .filter((m) => m.available)
+              .map((m) => {
+                const qty = manualItems[m.id] || 0;
+                return (
+                  <div
+                    key={m.id}
+                    className="flex items-center justify-between gap-3 py-2 border-b border-dotted border-hairline text-sm"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      {m.imageUrl && (
+                        <SafeImage
+                          src={m.imageUrl}
+                          alt={m.nameEn}
+                          hideOnError
+                          className="w-10 h-10 rounded-[6px] object-cover border border-hairline shrink-0 bg-cream"
+                        />
+                      )}
                       <div className="min-w-0">
                         <div className="font-medium text-ink truncate">{m.nameEn}</div>
                         <div className="text-xs text-muted tabular-nums">{formatRs(m.price)}</div>
                       </div>
-                      <div className="flex items-center gap-2 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setManualItems((p) => ({
-                              ...p,
-                              [m.id]: Math.max(0, (p[m.id] || 0) - 1),
-                            }))
-                          }
-                          aria-label={`Decrease ${m.nameEn}`}
-                          className="btn-secondary min-w-[44px] px-0"
-                        >
-                          -
-                        </button>
-                        <span className="w-6 text-center tabular-nums font-semibold">{qty}</span>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setManualItems((p) => ({ ...p, [m.id]: (p[m.id] || 0) + 1 }))
-                          }
-                          aria-label={`Increase ${m.nameEn}`}
-                          className="btn-secondary min-w-[44px] px-0"
-                        >
-                          +
-                        </button>
-                      </div>
                     </div>
-                  );
-                })}
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setManualItems((p) => ({
+                            ...p,
+                            [m.id]: Math.max(0, (p[m.id] || 0) - 1),
+                          }))
+                        }
+                        aria-label={`Decrease ${m.nameEn}`}
+                        className="btn-secondary min-w-[44px] px-0"
+                      >
+                        -
+                      </button>
+                      <span className="w-6 text-center tabular-nums font-semibold">{qty}</span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setManualItems((p) => ({ ...p, [m.id]: (p[m.id] || 0) + 1 }))
+                        }
+                        aria-label={`Increase ${m.nameEn}`}
+                        className="btn-secondary min-w-[44px] px-0"
+                      >
+                        +
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+          </div>
+
+          <div className="space-y-3 pt-2 border-t border-dashed border-hairline shrink-0">
+            <div>
+              <label htmlFor="manual-kitchen-note" className="block text-xs font-medium text-muted mb-1">
+                Kitchen note (optional)
+              </label>
+              <input
+                id="manual-kitchen-note"
+                type="text"
+                maxLength={250}
+                placeholder="Special prep instructions"
+                value={manualNote}
+                onChange={(e) => setManualNote(e.target.value)}
+                className="input-field"
+              />
             </div>
 
-            <div className="space-y-3 pt-2 border-t border-dashed border-hairline shrink-0">
-              <div>
-                <label htmlFor="manual-kitchen-note" className="block text-xs font-medium text-muted mb-1">
-                  Kitchen note (optional)
-                </label>
-                <input
-                  id="manual-kitchen-note"
-                  type="text"
-                  maxLength={250}
-                  placeholder="Special prep instructions"
-                  value={manualNote}
-                  onChange={(e) => setManualNote(e.target.value)}
-                  className="input-field"
-                />
-              </div>
+            <button type="submit" disabled={busy} className="btn-primary w-full">
+              {busy ? 'Sending...' : 'Send order to kitchen'}
+            </button>
+          </div>
+        </form>
+      </BottomSheetModal>
 
-              <button type="submit" disabled={busy} className="btn-primary w-full">
-                {busy ? 'Sending...' : 'Send order to kitchen'}
+      {/* Open Cash Drawer Modal */}
+      <BottomSheetModal
+        open={showOpenDrawerModal}
+        onClose={() => setShowOpenDrawerModal(false)}
+        ariaLabel="Open Cash Drawer"
+        maxWidthClass="sm:max-w-sm"
+      >
+        <form onSubmit={handleOpenDrawerSubmit} className="p-4 sm:p-6 space-y-4">
+          <div className="flex items-center justify-between border-b border-dashed border-hairline pb-3">
+            <h3 className="font-display text-lg font-semibold text-ink">Open Cash Drawer</h3>
+            <button
+              type="button"
+              onClick={() => setShowOpenDrawerModal(false)}
+              aria-label="Close"
+              className="min-h-[44px] min-w-[44px] flex items-center justify-center btn-press"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+          <label className="block text-xs space-y-1">
+            <span className="font-medium text-muted">Opening cash float (Rs)</span>
+            <input
+              type="number"
+              min={0}
+              required
+              value={drawerOpeningInput}
+              onChange={(e) => setDrawerOpeningInput(e.target.value)}
+              className="input-field tabular-nums"
+            />
+          </label>
+          <button type="submit" disabled={busy} className="btn-primary w-full">
+            {busy ? 'Opening...' : 'Start Drawer Shift'}
+          </button>
+        </form>
+      </BottomSheetModal>
+
+      {/* Close Cash Drawer Modal */}
+      <BottomSheetModal
+        open={Boolean(showCloseDrawerModal && openDrawer)}
+        onClose={() => setShowCloseDrawerModal(false)}
+        ariaLabel="Close Cash Drawer"
+        maxWidthClass="sm:max-w-sm"
+      >
+        {openDrawer && (
+          <form onSubmit={handleCloseDrawerSubmit} className="p-4 sm:p-6 space-y-4">
+            <div className="flex items-center justify-between border-b border-dashed border-hairline pb-3">
+              <h3 className="font-display text-lg font-semibold text-ink">Close Cash Drawer</h3>
+              <button
+                type="button"
+                onClick={() => setShowCloseDrawerModal(false)}
+                aria-label="Close"
+                className="min-h-[44px] min-w-[44px] flex items-center justify-center btn-press"
+              >
+                <X className="w-5 h-5" />
               </button>
             </div>
+            <div className="bg-cream border border-hairline rounded-[6px] p-3 text-xs space-y-1 tabular-nums">
+              <div className="flex justify-between">
+                <span className="text-muted">Opening float</span>
+                <span>{formatRs(openDrawer.openingCash)}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-muted">Cash sales</span>
+                <span>{formatRs(openDrawer.cashSalesRecorded)}</span>
+              </div>
+              <div className="flex justify-between font-semibold text-ink pt-1 border-t border-dashed border-hairline">
+                <span>Expected cash</span>
+                <span>{formatRs(openDrawer.expectedCash)}</span>
+              </div>
+            </div>
+            <label className="block text-xs space-y-1">
+              <span className="font-medium text-muted">Actual cash counted (Rs)</span>
+              <input
+                type="number"
+                min={0}
+                required
+                value={drawerClosingInput}
+                onChange={(e) => setDrawerClosingInput(e.target.value)}
+                className="input-field tabular-nums"
+              />
+            </label>
+            <label className="block text-xs space-y-1">
+              <span className="font-medium text-muted">Variance / handover notes</span>
+              <input
+                type="text"
+                maxLength={250}
+                value={drawerClosingNotes}
+                onChange={(e) => setDrawerClosingNotes(e.target.value)}
+                placeholder="Optional note"
+                className="input-field"
+              />
+            </label>
+            <button type="submit" disabled={busy} className="btn-primary w-full">
+              {busy ? 'Closing...' : 'Reconcile & Close Drawer'}
+            </button>
+          </form>
+        )}
+      </BottomSheetModal>
+
+      {/* Refund Modal */}
+      <BottomSheetModal
+        open={Boolean(refundTargetOrder)}
+        onClose={() => setRefundTargetOrder(null)}
+        ariaLabel="Record Refund"
+        maxWidthClass="sm:max-w-sm"
+      >
+        {refundTargetOrder && (
+          <form onSubmit={handleRefundSubmit} className="p-4 sm:p-6 space-y-4">
+            <div className="flex items-center justify-between border-b border-dashed border-hairline pb-3">
+              <h3 className="font-display text-lg font-semibold text-ink">
+                Refund Order #{refundTargetOrder.orderNumber}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setRefundTargetOrder(null)}
+                aria-label="Close"
+                className="min-h-[44px] min-w-[44px] flex items-center justify-center btn-press"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <label className="block text-xs space-y-1">
+              <span className="font-medium text-muted">
+                Refund amount (max {formatRs(refundTargetOrder.total)})
+              </span>
+              <input
+                type="number"
+                min={1}
+                max={refundTargetOrder.total}
+                required
+                value={refundAmountInput}
+                onChange={(e) => setRefundAmountInput(e.target.value)}
+                className="input-field tabular-nums"
+              />
+            </label>
+            <label className="block text-xs space-y-1">
+              <span className="font-medium text-muted">Refund reason</span>
+              <input
+                type="text"
+                required
+                maxLength={200}
+                value={refundReasonInput}
+                onChange={(e) => setRefundReasonInput(e.target.value)}
+                placeholder="e.g. Wrong dish / customer complaint"
+                className="input-field"
+              />
+            </label>
+            <button
+              type="submit"
+              disabled={busy}
+              className="btn-primary bg-tomato border-tomato w-full"
+            >
+              {busy ? 'Recording...' : 'Confirm Refund'}
+            </button>
           </form>
         )}
       </BottomSheetModal>
@@ -1194,7 +1898,7 @@ export const WaiterPage: React.FC<WaiterPageProps> = ({ mode = 'waiter' }) => {
                   </span>
                   <button
                     type="button"
-                    onClick={() => void resolveServiceRequest(req.id)}
+                    onClick={() => void handleResolveRequest(req.id)}
                     className="btn-primary px-3 text-xs"
                   >
                     <Check className="w-4 h-4 shrink-0" />
@@ -1233,7 +1937,7 @@ export const WaiterPage: React.FC<WaiterPageProps> = ({ mode = 'waiter' }) => {
                     {ord.status === 'ready' && (
                       <button
                         type="button"
-                        onClick={() => void serveOrder(ord.id)}
+                        onClick={() => void handleServeOrder(ord.id)}
                         className="btn-primary w-full font-semibold"
                       >
                         Serve now
@@ -1253,6 +1957,7 @@ export const WaiterPage: React.FC<WaiterPageProps> = ({ mode = 'waiter' }) => {
                 onClick={() => {
                   const tid = quickSheetTable.id;
                   setQuickSheetTableId(null);
+                  setManualOrderType('dine_in');
                   navigate(`${baseTablesPath}/${tid}`);
                   setShowManualOrderModal(true);
                 }}

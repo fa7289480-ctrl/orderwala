@@ -66,7 +66,9 @@ async function loadLogoDataUrl(logoUrl?: string): Promise<string | null> {
   if (!logoUrl || !logoUrl.trim()) return null;
   return new Promise((resolve) => {
     const img = new Image();
-    img.crossOrigin = 'anonymous';
+    if (!logoUrl.trim().startsWith('data:')) {
+      img.crossOrigin = 'anonymous';
+    }
     const timer = window.setTimeout(() => resolve(null), 2500);
 
     img.onload = () => {

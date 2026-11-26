@@ -3,6 +3,7 @@ import { AnimatePresence, LayoutGroup, motion, useReducedMotion } from 'motion/r
 import {
   Ban,
   Check,
+  Flame,
   Maximize2,
   Minimize2,
   Printer,
@@ -12,6 +13,7 @@ import {
 import { StaffShell } from '../components/layout/StaffShell';
 import { EASE_OUT } from '../components/shared/MotionPrimitives';
 import { useAuth } from '../context/AuthContext';
+import { resolveRestaurantFeatures } from '../lib/features';
 import {
   advanceKitchenOrderStatus,
   subscribeAllRestaurants,
@@ -143,6 +145,11 @@ export const KitchenPage: React.FC = () => {
     return subscribePlanById(restaurant.planId, setPlan);
   }, [restaurant?.planId]);
 
+  const features = useMemo(
+    () => resolveRestaurantFeatures(plan, restaurant),
+    [plan, restaurant]
+  );
+
   const itemCategoryMap = useMemo(() => {
     const map = new Map<string, string>();
     for (const item of menuItems) map.set(item.id, item.categoryId);
@@ -218,6 +225,15 @@ export const KitchenPage: React.FC = () => {
     }
   };
 
+  const handleToggleAvailability = async (menuItemId: string, available: boolean) => {
+    setErrorMsg(null);
+    try {
+      await toggleMenuItemAvailability(menuItemId, available);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to update dish availability.');
+    }
+  };
+
   return (
     <StaffShell
       pageTitle="Kitchen Display"
@@ -226,14 +242,14 @@ export const KitchenPage: React.FC = () => {
       logoUrl={restaurant?.logoUrl}
       hideChrome={isFullscreen}
     >
-      {plan && !plan.hasKitchenDisplay ? (
+      {!features.hasKitchenDisplay && (plan || restaurant?.featureOverrides) ? (
         <div className="max-w-3xl mx-auto py-8">
           <div className="bg-card border border-hairline rounded-[6px] p-8 text-center space-y-3">
             <h2 className="font-display text-2xl font-semibold text-ink">
-              Kitchen Display requires Pro Plan
+              Kitchen Display is Disabled
             </h2>
             <p className="text-sm text-muted">
-              {restaurant?.name} is currently on the <strong>{plan.name}</strong> plan. Upgrade to Pro (Rs 9,999/mo) to enable the live Kitchen Display System.
+              {restaurant?.name} is currently on the <strong>{plan?.name || 'current'}</strong> plan. Upgrade your plan or ask the platform Super Admin to enable the Kitchen Display System.
             </p>
           </div>
         </div>
@@ -245,8 +261,8 @@ export const KitchenPage: React.FC = () => {
               flashNew ? 'border-sunshine bg-sunshine/15' : 'border-hairline'
             }`}
           >
-            <div className="flex items-center gap-3">
-              <span className="w-2.5 h-2.5 rounded-full bg-kiwi shrink-0" />
+            <div className="flex items-center gap-2">
+              <Flame className="w-4 h-4 text-carrot shrink-0" aria-hidden="true" />
               <div className="text-xs font-medium text-muted tabular-nums">
                 Live kitchen ticket stream · Target {targetPrepMin} min
               </div>
@@ -331,7 +347,7 @@ export const KitchenPage: React.FC = () => {
                 <button
                   key={item.id}
                   type="button"
-                  onClick={() => void toggleMenuItemAvailability(item.id, true)}
+                  onClick={() => void handleToggleAvailability(item.id, true)}
                   className="btn-secondary bg-cream text-xs"
                 >
                   {item.nameEn} · Restore
@@ -386,8 +402,7 @@ export const KitchenPage: React.FC = () => {
                     className={`space-y-3 ${col.key === mobileCol ? 'block' : 'hidden lg:block'}`}
                   >
                     <div className="flex items-center justify-between pb-2 border-b-2 border-hairline">
-                      <h2 className="font-display text-lg font-semibold text-ink flex items-center gap-2">
-                        {col.key === 'ready' && <span className="w-2.5 h-2.5 rounded-full bg-kiwi" />}
+                      <h2 className="font-display text-lg font-semibold text-ink">
                         {col.title}
                       </h2>
                       <span className="text-xs font-medium text-muted tabular-nums">
@@ -478,7 +493,7 @@ export const KitchenPage: React.FC = () => {
                                         <button
                                           type="button"
                                           onClick={() =>
-                                            void toggleMenuItemAvailability(
+                                            void handleToggleAvailability(
                                               item.menuItemId,
                                               !stillAvailable
                                             )

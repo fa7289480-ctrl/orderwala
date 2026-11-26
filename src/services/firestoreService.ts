@@ -4,6 +4,7 @@ import {
   doc,
   getDoc,
   getDocs,
+  increment,
   limit,
   onSnapshot,
   orderBy,
@@ -25,19 +26,31 @@ import {
   isTransientFirestoreOfflineError,
 } from '../lib/firebase';
 import { handleFirestoreError, OperationType } from '../lib/firestoreError';
+import { isValidHttpUrl, PLAN_FEATURE_KEYS } from '../lib/features';
 import { calculateOrderTotals } from '../lib/pricing';
 import { STORAGE_KEYS } from '../lib/mock';
 import { defaultPaymentProvider } from '../lib/paymentProvider';
+import { isValidImageUrlInput, MAX_IMAGE_STRING_LENGTH } from '../lib/imageUpload';
 import type {
   AuditLog,
+  BillingCycle,
+  BrandAd,
+  BrandAdPlacement,
+  CashDrawerSession,
   Category,
   DiningTable,
+  Ingredient,
+  LoyaltyAccount,
   MenuItem,
   Order,
   OrderItem,
+  OrderSource,
   OrderStatus,
+  OrderType,
   PaymentMethod,
   Plan,
+  PlanFeatureFlags,
+  Recipe,
   Restaurant,
   ServiceRequest,
   ServiceRequestType,
@@ -446,6 +459,8 @@ export async function writeAuditLog(entry: {
 // Customer & Waiter Order Creation (Transactional daily counter + availability)
 // -----------------------------------------------------------------------------
 
+const activeIdempotencyInFlight = new Set<string>();
+
 export async function placeOrder(params: {
   restaurantId: string;
   tableId: string;
@@ -453,12 +468,23 @@ export async function placeOrder(params: {
   sessionId: string;
   items: OrderItem[];
   kitchenNote: string;
-  source: 'qr' | 'waiter';
+  source: OrderSource;
+  orderType?: OrderType;
+  customerName?: string;
+  customerPhone?: string;
+  deliveryAddress?: string;
+  idempotencyKey?: string;
   guests?: number;
 }): Promise<string> {
   const uid = auth.currentUser?.uid;
   if (!uid) throw new Error('Authentication session is required to place an order.');
   if (params.items.length === 0) throw new Error('Cannot place an empty order.');
+
+  const resolvedOrderType: OrderType = params.orderType || 'dine_in';
+  const safeIdempotency = (params.idempotencyKey || '').trim().slice(0, 128);
+  if (safeIdempotency && activeIdempotencyInFlight.has(safeIdempotency)) {
+    throw new Error('Order submission is already in progress.');
+  }
 
   // Client rate-limit guard for QR spam prevention
   if (params.source === 'qr') {
@@ -470,34 +496,78 @@ export async function placeOrder(params: {
     localStorage.setItem(rlKey, String(Date.now()));
   }
 
+  if (safeIdempotency) activeIdempotencyInFlight.add(safeIdempotency);
+
   const dateKey = todayDateKey();
+  const monthKey = `m_${dateKey.slice(0, 7)}`;
   const counterId = sanitizeId(`${params.restaurantId}_${dateKey}`);
+  const monthlyCounterId = sanitizeId(`${params.restaurantId}_${monthKey}`);
   const counterRef = doc(db, 'counters', counterId);
+  const monthlyCounterRef = doc(db, 'counters', monthlyCounterId);
   const restRef = doc(db, 'restaurants', params.restaurantId);
   const tableRef = doc(db, 'tables', params.tableId);
   const orderRef = doc(collection(db, 'orders'));
 
   try {
     await runTransaction(db, async (tx) => {
+      // 1. Perform ALL reads before any writes
       const restSnap = await tx.get(restRef);
       if (!restSnap.exists()) throw new Error('Restaurant not found.');
       const rest = restSnap.data() as Restaurant;
       if (rest.status !== 'active') throw new Error('This menu is temporarily unavailable.');
+
+      if (
+        rest.subscriptionStatus === 'expired' ||
+        rest.subscriptionStatus === 'suspended' ||
+        (rest.graceUntilMs && rest.graceUntilMs > 0 && Date.now() > rest.graceUntilMs)
+      ) {
+        throw new Error('Restaurant subscription has expired. Please renew to accept orders.');
+      }
       if (params.source === 'qr' && !rest.orderingEnabled) {
         throw new Error('QR ordering is temporarily disabled.');
       }
 
-      const tableSnap = await tx.get(tableRef);
-      const counterSnap = await tx.get(counterRef);
+      const planRef = doc(db, 'plans', rest.planId);
+      const [planSnap, tableSnap, counterSnap, monthlySnap] = await Promise.all([
+        tx.get(planRef),
+        tx.get(tableRef),
+        tx.get(counterRef),
+        tx.get(monthlyCounterRef),
+      ]);
+
+      const slicedItems = params.items.slice(0, 20);
+      const menuSnaps = await Promise.all(
+        slicedItems.map((item) => tx.get(doc(db, 'menuItems', item.menuItemId)))
+      );
+
+      if (resolvedOrderType === 'dine_in') {
+        if (!tableSnap.exists()) throw new Error('Selected dining table not found.');
+        const tData = tableSnap.data() as DiningTable;
+        if (tData.restaurantId !== params.restaurantId) {
+          throw new Error('Table does not belong to this restaurant.');
+        }
+      }
+
+      const plan = planSnap.exists() ? (planSnap.data() as Plan) : null;
+      const currentMonthlySeq = monthlySnap.exists() ? Number(monthlySnap.data().seq || 0) : 0;
+      if (plan && currentMonthlySeq >= plan.maxOrdersPerMonth) {
+        throw new Error(
+          `Monthly order limit (${plan.maxOrdersPerMonth}) reached on ${plan.name} plan. Upgrade plan to continue.`
+        );
+      }
 
       // Re-validate live item availability and pricing from Firestore
       const verifiedItems: OrderItem[] = [];
-      for (const item of params.items.slice(0, 40)) {
-        const menuSnap = await tx.get(doc(db, 'menuItems', item.menuItemId));
+      for (let i = 0; i < slicedItems.length; i += 1) {
+        const item = slicedItems[i];
+        const menuSnap = menuSnaps[i];
         if (!menuSnap.exists()) {
           throw new Error(`Item "${item.nameEn}" is no longer on the menu.`);
         }
         const menuData = menuSnap.data() as MenuItem;
+        if (menuData.restaurantId !== params.restaurantId) {
+          throw new Error(`Item "${item.nameEn}" does not belong to this restaurant.`);
+        }
         if (!menuData.available) {
           throw new Error(`"${menuData.nameEn}" just went out of stock.`);
         }
@@ -508,7 +578,7 @@ export async function placeOrder(params: {
           const found = menuData.addons.find((a) => a.name === addonName);
           return sum + (found?.price ?? 0);
         }, 0);
-        const authoritativeUnitPrice = Math.max(0, Math.round(menuData.price + variantDelta + addonsTotal));
+        const authoritativeUnitPrice = Math.max(1, Math.round(menuData.price + variantDelta + addonsTotal));
         verifiedItems.push({
           menuItemId: item.menuItemId,
           nameEn: menuData.nameEn.slice(0, 100),
@@ -528,6 +598,7 @@ export async function placeOrder(params: {
         0
       );
 
+      // 2. Perform ALL writes after reads complete
       const nextSeq = counterSnap.exists() ? Number(counterSnap.data().seq || 0) + 1 : 1;
       if (counterSnap.exists()) {
         tx.update(counterRef, { seq: nextSeq });
@@ -535,6 +606,17 @@ export async function placeOrder(params: {
         tx.set(counterRef, {
           restaurantId: params.restaurantId,
           dateKey,
+          seq: 1,
+        });
+      }
+
+      const nextMonthlySeq = currentMonthlySeq + 1;
+      if (monthlySnap.exists()) {
+        tx.update(monthlyCounterRef, { seq: nextMonthlySeq });
+      } else {
+        tx.set(monthlyCounterRef, {
+          restaurantId: params.restaurantId,
+          dateKey: monthKey,
           seq: 1,
         });
       }
@@ -557,14 +639,24 @@ export async function placeOrder(params: {
         paymentStatus: 'unpaid',
         paymentMethod: 'unpaid',
         source: params.source,
+        orderType: resolvedOrderType,
+        ...(params.customerName ? { customerName: params.customerName.trim().slice(0, 100) } : {}),
+        ...(params.customerPhone ? { customerPhone: params.customerPhone.trim().slice(0, 30) } : {}),
+        ...(params.deliveryAddress ? { deliveryAddress: params.deliveryAddress.trim().slice(0, 220) } : {}),
+        ...(safeIdempotency ? { idempotencyKey: safeIdempotency } : {}),
+        inventoryDeducted: false,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
         receivedAt: serverTimestamp(),
       });
 
-      if (tableSnap.exists()) {
+      if (resolvedOrderType === 'dine_in' && tableSnap.exists()) {
         const tableData = tableSnap.data() as DiningTable;
-        if (tableData.status === 'free' || tableData.activeSessionId === params.sessionId || params.source === 'waiter') {
+        if (
+          tableData.status === 'free' ||
+          tableData.activeSessionId === params.sessionId ||
+          params.source !== 'qr'
+        ) {
           tx.update(tableRef, {
             status: 'occupied',
             guests: Math.max(1, params.guests ?? (tableData.guests || 2)),
@@ -580,7 +672,9 @@ export async function placeOrder(params: {
     if (err instanceof Error && !err.message.includes('permission')) {
       throw err;
     }
-    handleFirestoreError(err, OperationType.CREATE, `orders/${orderRef.id}`);
+    return handleFirestoreError(err, OperationType.CREATE, `orders/${orderRef.id}`);
+  } finally {
+    if (safeIdempotency) activeIdempotencyInFlight.delete(safeIdempotency);
   }
 }
 
@@ -653,7 +747,20 @@ export async function advanceKitchenOrderStatus(
   targetStatus: 'preparing' | 'ready'
 ): Promise<void> {
   const orderRef = doc(db, 'orders', orderId);
+  const uid = auth.currentUser?.uid || 'kitchen';
+  const actorName = auth.currentUser?.displayName || auth.currentUser?.email || 'Kitchen Staff';
+
   try {
+    // Pre-fetch candidate recipe docs outside transaction if transitioning to preparing
+    const preSnap = targetStatus === 'preparing' ? await getDoc(orderRef) : null;
+    const preOrder = preSnap?.exists() ? (preSnap.data() as Order) : null;
+    const recipesSnap =
+      targetStatus === 'preparing' && preOrder && !preOrder.inventoryDeducted
+        ? await getDocs(
+            query(collection(db, 'recipes'), where('restaurantId', '==', preOrder.restaurantId))
+          )
+        : null;
+
     await runTransaction(db, async (tx) => {
       const snap = await tx.get(orderRef);
       if (!snap.exists()) throw new Error('Order not found.');
@@ -664,9 +771,72 @@ export async function advanceKitchenOrderStatus(
       if (targetStatus === 'ready' && current.status !== 'preparing') {
         throw new Error('Order must be Preparing before marking Ready.');
       }
+
+      // Compute recipe ingredient deductions when moving received -> preparing once
+      const deductions = new Map<string, number>();
+      if (targetStatus === 'preparing' && !current.inventoryDeducted && recipesSnap) {
+        const recipeByMenuItem = new Map<string, Recipe>();
+        for (const d of recipesSnap.docs) {
+          const rec = { id: d.id, ...(d.data() as Omit<Recipe, 'id'>) };
+          recipeByMenuItem.set(rec.menuItemId, rec);
+        }
+        for (const item of current.items) {
+          const rec = recipeByMenuItem.get(item.menuItemId);
+          if (!rec) continue;
+          for (const reqIng of rec.ingredients) {
+            const need = reqIng.qtyPerServing * item.qty;
+            if (need > 0) {
+              deductions.set(reqIng.ingredientId, (deductions.get(reqIng.ingredientId) || 0) + need);
+            }
+          }
+        }
+      }
+
+      // Read ALL referenced ingredient documents BEFORE any tx.update/tx.set
+      const ingEntries = [...deductions.entries()];
+      const ingSnaps = await Promise.all(
+        ingEntries.map(([ingId]) => tx.get(doc(db, 'ingredients', ingId)))
+      );
+
+      // Perform ALL writes
+      for (let i = 0; i < ingEntries.length; i += 1) {
+        const [ingId, needed] = ingEntries[i];
+        const ingSnap = ingSnaps[i];
+        if (!ingSnap.exists()) continue;
+        const ing = ingSnap.data() as Ingredient;
+        if (ing.restaurantId !== current.restaurantId) continue;
+        const prevStock = Math.max(0, Number(ing.currentStock || 0));
+        const nextStock = Math.max(0, Math.round((prevStock - needed) * 1000) / 1000);
+        const actualDelta = Math.round((nextStock - prevStock) * 1000) / 1000;
+
+        tx.update(doc(db, 'ingredients', ingId), {
+          currentStock: nextStock,
+          updatedAt: serverTimestamp(),
+        });
+
+        const moveRef = doc(collection(db, 'stockMovements'));
+        tx.set(moveRef, {
+          restaurantId: current.restaurantId,
+          ingredientId: ingId,
+          ingredientName: ing.name.slice(0, 100),
+          unit: ing.unit,
+          type: 'order_deduction',
+          qtyDelta: actualDelta,
+          previousStock: prevStock,
+          newStock: nextStock,
+          referenceId: orderId,
+          reason: `Order #${current.orderNumber} prep deduction`,
+          actorUid: uid,
+          actorName: actorName.slice(0, 100),
+          createdAt: serverTimestamp(),
+        });
+      }
+
       tx.update(orderRef, {
         status: targetStatus,
-        ...(targetStatus === 'preparing' ? { preparingAt: serverTimestamp() } : {}),
+        ...(targetStatus === 'preparing'
+          ? { preparingAt: serverTimestamp(), inventoryDeducted: true }
+          : {}),
         ...(targetStatus === 'ready' ? { readyAt: serverTimestamp() } : {}),
         updatedAt: serverTimestamp(),
       });
@@ -731,31 +901,53 @@ export async function moveTableOrders(params: {
   toTable: DiningTable;
   sessionOrders: Order[];
 }): Promise<void> {
+  const fromRef = doc(db, 'tables', params.fromTable.id);
+  const toRef = doc(db, 'tables', params.toTable.id);
   try {
-    const batch = writeBatch(db);
-    const nextSessionId = params.toTable.activeSessionId || params.fromTable.activeSessionId || `sess-${Date.now()}`;
-    for (const order of params.sessionOrders) {
-      if (order.status !== 'completed' && order.status !== 'cancelled') {
-        batch.update(doc(db, 'orders', order.id), {
-          tableId: params.toTable.id,
-          tableLabel: params.toTable.label,
-          updatedAt: serverTimestamp(),
-        });
+    await runTransaction(db, async (tx) => {
+      const [fromSnap, toSnap, ...orderSnaps] = await Promise.all([
+        tx.get(fromRef),
+        tx.get(toRef),
+        ...params.sessionOrders.map((o) => tx.get(doc(db, 'orders', o.id))),
+      ]);
+      if (!fromSnap.exists() || !toSnap.exists()) {
+        throw new Error('Source or target table not found.');
       }
-    }
-    batch.update(doc(db, 'tables', params.toTable.id), {
-      status: 'occupied',
-      guests: Math.max(1, params.fromTable.guests || 2),
-      seatedAt: params.fromTable.seatedAt ?? serverTimestamp(),
-      activeSessionId: nextSessionId,
+      const fromData = fromSnap.data() as DiningTable;
+      const toData = toSnap.data() as DiningTable;
+      if (
+        fromData.restaurantId !== params.restaurantId ||
+        toData.restaurantId !== params.restaurantId
+      ) {
+        throw new Error('Cannot move orders across different restaurants.');
+      }
+      const nextSessionId =
+        toData.activeSessionId || fromData.activeSessionId || `sess-${Date.now()}`;
+
+      for (const orderSnap of orderSnaps) {
+        if (!orderSnap.exists()) continue;
+        const ord = orderSnap.data() as Order;
+        if (ord.status !== 'completed' && ord.status !== 'cancelled') {
+          tx.update(orderSnap.ref, {
+            tableId: params.toTable.id,
+            tableLabel: toData.label,
+            updatedAt: serverTimestamp(),
+          });
+        }
+      }
+      tx.update(toRef, {
+        status: 'occupied',
+        guests: Math.max(1, fromData.guests || 2),
+        seatedAt: fromData.seatedAt ?? serverTimestamp(),
+        activeSessionId: nextSessionId,
+      });
+      tx.update(fromRef, {
+        status: 'free',
+        guests: 0,
+        seatedAt: null,
+        activeSessionId: '',
+      });
     });
-    batch.update(doc(db, 'tables', params.fromTable.id), {
-      status: 'free',
-      guests: 0,
-      seatedAt: null,
-      activeSessionId: '',
-    });
-    await batch.commit();
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, 'tables/move');
   }
@@ -766,19 +958,31 @@ export async function applyOrderDiscount(params: {
   discountRupees: number;
   reason: string;
 }): Promise<void> {
-  const gross = params.order.subtotal + params.order.tax + params.order.serviceCharge;
-  const safeDiscount = Math.min(Math.max(0, Math.round(params.discountRupees)), gross);
-  const newTotal = Math.max(0, gross - safeDiscount);
-  const path = `orders/${params.order.id}`;
+  const orderRef = doc(db, 'orders', params.order.id);
+  const restRef = doc(db, 'restaurants', params.order.restaurantId);
   try {
-    await updateDoc(doc(db, 'orders', params.order.id), {
-      discount: safeDiscount,
-      discountReason: params.reason.trim().slice(0, 160),
-      total: newTotal,
-      updatedAt: serverTimestamp(),
+    await runTransaction(db, async (tx) => {
+      const [orderSnap, restSnap] = await Promise.all([tx.get(orderRef), tx.get(restRef)]);
+      if (!orderSnap.exists()) throw new Error('Order not found.');
+      const current = orderSnap.data() as Order;
+      if (current.paymentStatus === 'paid' || current.status === 'completed' || current.status === 'cancelled') {
+        throw new Error('Discounts can only be applied to active unpaid orders.');
+      }
+      if (restSnap.exists() && !(restSnap.data() as Restaurant).allowWaiterDiscount) {
+        throw new Error('Waiter discounts are disabled in restaurant settings.');
+      }
+      const gross = current.subtotal + current.tax + current.serviceCharge;
+      const safeDiscount = Math.min(Math.max(0, Math.round(params.discountRupees)), gross);
+      const newTotal = Math.max(0, gross - safeDiscount);
+      tx.update(orderRef, {
+        discount: safeDiscount,
+        discountReason: params.reason.trim().slice(0, 160),
+        total: newTotal,
+        updatedAt: serverTimestamp(),
+      });
     });
   } catch (err) {
-    handleFirestoreError(err, OperationType.UPDATE, path);
+    handleFirestoreError(err, OperationType.UPDATE, `orders/${params.order.id}`);
   }
 }
 
@@ -786,7 +990,19 @@ export async function closeTableAndPay(params: {
   table: DiningTable;
   ordersToClose: Order[];
   paymentMethod: Exclude<PaymentMethod, 'unpaid'>;
+  loyaltyAccountId?: string;
+  pointsRedeemed?: number;
+  openDrawerId?: string;
 }): Promise<void> {
+  const tableRef = doc(db, 'tables', params.table.id);
+  const loyaltyRef = params.loyaltyAccountId
+    ? doc(db, 'loyaltyAccounts', params.loyaltyAccountId)
+    : null;
+  const drawerRef =
+    params.paymentMethod === 'cash' && params.openDrawerId
+      ? doc(db, 'cashDrawers', params.openDrawerId)
+      : null;
+
   try {
     const totalBill = params.ordersToClose.reduce((s, o) => s + o.total, 0);
     await defaultPaymentProvider.recordPayment({
@@ -795,25 +1011,77 @@ export async function closeTableAndPay(params: {
       method: params.paymentMethod,
     });
 
-    const batch = writeBatch(db);
-    for (const order of params.ordersToClose) {
-      if (order.status !== 'cancelled') {
-        batch.update(doc(db, 'orders', order.id), {
+    await runTransaction(db, async (tx) => {
+      const [tableSnap, loyaltySnap, drawerSnap, ...orderSnaps] = await Promise.all([
+        tx.get(tableRef),
+        loyaltyRef ? tx.get(loyaltyRef) : Promise.resolve(null),
+        drawerRef ? tx.get(drawerRef) : Promise.resolve(null),
+        ...params.ordersToClose.map((o) => tx.get(doc(db, 'orders', o.id))),
+      ]);
+
+      let settledTotal = 0;
+      const activeSnaps: { ref: (typeof orderSnaps)[number]['ref']; data: Order }[] = [];
+      for (const snap of orderSnaps) {
+        if (!snap.exists()) continue;
+        const current = snap.data() as Order;
+        if (current.status === 'cancelled' || current.paymentStatus === 'paid') continue;
+        settledTotal += current.total;
+        activeSnaps.push({ ref: snap.ref, data: current });
+      }
+
+      const earnedPoints = Math.floor(settledTotal / 100);
+      let firstUpdated = false;
+
+      for (const entry of activeSnaps) {
+        tx.update(entry.ref, {
           status: 'completed',
           paymentStatus: 'paid',
           paymentMethod: params.paymentMethod,
           completedAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
+          ...(params.loyaltyAccountId && !firstUpdated
+            ? {
+                loyaltyAccountId: params.loyaltyAccountId,
+                loyaltyPointsEarned: earnedPoints,
+                loyaltyPointsRedeemed: Math.max(0, Math.round(params.pointsRedeemed || 0)),
+              }
+            : {}),
+        });
+        firstUpdated = true;
+      }
+
+      if (tableSnap.exists()) {
+        tx.update(tableRef, {
+          status: 'free',
+          guests: 0,
+          seatedAt: null,
+          activeSessionId: '',
         });
       }
-    }
-    batch.update(doc(db, 'tables', params.table.id), {
-      status: 'free',
-      guests: 0,
-      seatedAt: null,
-      activeSessionId: '',
+
+      if (loyaltyRef && loyaltySnap && loyaltySnap.exists() && settledTotal > 0) {
+        const acct = loyaltySnap.data() as LoyaltyAccount;
+        const redeemed = Math.min(acct.points, Math.max(0, Math.round(params.pointsRedeemed || 0)));
+        const earned = Math.floor(settledTotal / 100);
+        tx.update(loyaltyRef, {
+          points: Math.max(0, acct.points - redeemed + earned),
+          totalSpent: acct.totalSpent + settledTotal,
+          visits: acct.visits + 1,
+          updatedAt: serverTimestamp(),
+        });
+      }
+
+      if (drawerRef && drawerSnap && drawerSnap.exists() && settledTotal > 0) {
+        const drawer = drawerSnap.data() as CashDrawerSession;
+        if (drawer.status === 'open') {
+          const nextCashSales = drawer.cashSalesRecorded + settledTotal;
+          tx.update(drawerRef, {
+            cashSalesRecorded: nextCashSales,
+            expectedCash: drawer.openingCash + nextCashSales,
+          });
+        }
+      }
     });
-    await batch.commit();
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, `tables/${params.table.id}/close`);
   }
@@ -852,6 +1120,10 @@ export async function saveMenuItem(
   item: Omit<MenuItem, 'id'> & { id?: string },
   actor?: UserProfile | null
 ): Promise<void> {
+  const trimmedImage = (item.imageUrl || '').trim();
+  if (trimmedImage && !isValidImageUrlInput(trimmedImage)) {
+    throw new Error('Dish photo must be an uploaded image or a valid http(s) URL.');
+  }
   const ref = item.id ? doc(db, 'menuItems', item.id) : doc(collection(db, 'menuItems'));
   try {
     await setDoc(ref, {
@@ -862,7 +1134,7 @@ export async function saveMenuItem(
       descriptionEn: item.descriptionEn.trim().slice(0, 220),
       descriptionUr: item.descriptionUr.trim().slice(0, 220),
       price: Math.max(0, Math.round(item.price)),
-      ...(item.imageUrl ? { imageUrl: item.imageUrl.trim().slice(0, 500) } : {}),
+      ...(trimmedImage ? { imageUrl: trimmedImage.slice(0, MAX_IMAGE_STRING_LENGTH) } : {}),
       popular: item.popular,
       available: item.available,
       prepTimeMin: Math.max(1, Math.min(180, Math.round(item.prepTimeMin))),
@@ -927,11 +1199,29 @@ export async function createTable(params: {
   restaurantSlug: string;
   label: string;
   seats: number;
+  skipLimitCheck?: boolean;
 }): Promise<void> {
   const safeLabel = params.label.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+  if (!safeLabel) throw new Error('Enter a valid table label (letters/numbers only).');
   const id = sanitizeId(`${params.restaurantId}_${safeLabel}`);
   const origin = typeof window !== 'undefined' ? window.location.origin : '';
   try {
+    if (!params.skipLimitCheck) {
+      const restSnap = await getDoc(doc(db, 'restaurants', params.restaurantId));
+      if (restSnap.exists()) {
+        const rest = restSnap.data() as Restaurant;
+        const [planSnap, existingTablesSnap] = await Promise.all([
+          getDoc(doc(db, 'plans', rest.planId)),
+          getDocs(query(collection(db, 'tables'), where('restaurantId', '==', params.restaurantId))),
+        ]);
+        if (planSnap.exists()) {
+          const maxTables = (planSnap.data() as Plan).maxTables;
+          if (existingTablesSnap.size >= maxTables) {
+            throw new Error(`Plan limit reached (${maxTables} tables). Upgrade plan to add more.`);
+          }
+        }
+      }
+    }
     await setDoc(doc(db, 'tables', id), {
       restaurantId: params.restaurantId,
       label: safeLabel.slice(0, 20),
@@ -962,19 +1252,42 @@ export async function inviteStaffAccount(params: {
   password: string;
   role: Extract<UserRole, 'kitchen' | 'waiter' | 'cashier'>;
   actor?: UserProfile | null;
-}): Promise<void> {
-  const { uid } = await createStaffAuthAccount(params.email.trim(), params.password);
-  const path = `users/${uid}`;
+}): Promise<{ verificationSent: boolean }> {
+  // Check plan staff quota before creating Firebase Auth account
+  const restSnap = await getDoc(doc(db, 'restaurants', params.restaurantId));
+  if (restSnap.exists()) {
+    const rest = restSnap.data() as Restaurant;
+    const [planSnap, existingStaffSnap] = await Promise.all([
+      getDoc(doc(db, 'plans', rest.planId)),
+      getDocs(query(collection(db, 'users'), where('restaurantId', '==', params.restaurantId))),
+    ]);
+    if (planSnap.exists()) {
+      const maxStaff = (planSnap.data() as Plan).maxStaff;
+      if (existingStaffSnap.size >= maxStaff) {
+        throw new Error(`Plan staff limit reached (${maxStaff} accounts). Upgrade plan to invite more.`);
+      }
+    }
+  }
+
+  let createdUid = '';
   try {
-    await setDoc(doc(db, 'users', uid), {
-      uid,
-      name: params.name.trim().slice(0, 100),
-      email: params.email.trim().toLowerCase().slice(0, 150),
-      role: params.role,
-      restaurantId: params.restaurantId,
-      active: true,
-      createdAt: serverTimestamp(),
-    });
+    const { verificationSent } = await createStaffAuthAccount(
+      params.email.trim(),
+      params.password,
+      async (uid) => {
+        createdUid = uid;
+        await setDoc(doc(db, 'users', uid), {
+          uid,
+          name: params.name.trim().slice(0, 100),
+          email: params.email.trim().toLowerCase().slice(0, 150),
+          role: params.role,
+          restaurantId: params.restaurantId,
+          active: true,
+          emailVerified: false,
+          createdAt: serverTimestamp(),
+        });
+      }
+    );
     if (params.actor) {
       await writeAuditLog({
         restaurantId: params.restaurantId,
@@ -985,8 +1298,9 @@ export async function inviteStaffAccount(params: {
         actorRole: params.actor.role,
       });
     }
+    return { verificationSent };
   } catch (err) {
-    handleFirestoreError(err, OperationType.CREATE, path);
+    handleFirestoreError(err, OperationType.CREATE, `users/${createdUid || 'new'}`);
   }
 }
 
@@ -1070,9 +1384,17 @@ export async function updateRestaurantSettings(
   >
 ): Promise<void> {
   const path = `restaurants/${restaurantId}`;
+  const cleanUpdates = { ...updates };
+  if ('logoUrl' in cleanUpdates) {
+    const trimmedLogo = (cleanUpdates.logoUrl || '').trim();
+    if (trimmedLogo && !isValidImageUrlInput(trimmedLogo)) {
+      throw new Error('Restaurant logo must be an uploaded image or a valid http(s) URL.');
+    }
+    cleanUpdates.logoUrl = trimmedLogo.slice(0, MAX_IMAGE_STRING_LENGTH);
+  }
   try {
     await updateDoc(doc(db, 'restaurants', restaurantId), {
-      ...updates,
+      ...cleanUpdates,
       updatedAt: serverTimestamp(),
     });
   } catch (err) {
@@ -1087,6 +1409,7 @@ export async function updateRestaurantSettings(
 export async function createRestaurantWithOwner(params: {
   name: string;
   slug: string;
+  logoUrl?: string;
   address: string;
   city: string;
   phone: string;
@@ -1095,12 +1418,13 @@ export async function createRestaurantWithOwner(params: {
   ownerName: string;
   ownerEmail: string;
   ownerPassword: string;
+  billingCycle?: BillingCycle;
   actor?: UserProfile | null;
 }): Promise<string> {
-  const { uid: ownerUid } = await createStaffAuthAccount(
-    params.ownerEmail.trim(),
-    params.ownerPassword
-  );
+  const trimmedLogo = (params.logoUrl || '').trim();
+  if (trimmedLogo && !isValidImageUrlInput(trimmedLogo)) {
+    throw new Error('Restaurant logo must be an uploaded image or a valid http(s) URL.');
+  }
   const cleanSlug = params.slug
     .trim()
     .toLowerCase()
@@ -1108,55 +1432,87 @@ export async function createRestaurantWithOwner(params: {
     .replace(/^-|-$/g, '');
   const restId = sanitizeId(`rest_${cleanSlug}_${Date.now().toString(36)}`);
   const restRef = doc(db, 'restaurants', restId);
+  const cycle: BillingCycle = params.billingCycle || 'monthly';
 
   try {
-    await setDoc(restRef, {
-      name: params.name.trim().slice(0, 120),
-      slug: cleanSlug.slice(0, 80),
-      logoUrl: '',
-      address: params.address.trim().slice(0, 200),
-      city: params.city.trim().slice(0, 80),
-      phone: params.phone.trim().slice(0, 30),
-      openingHours: params.openingHours.trim().slice(0, 80),
-      currency: 'Rs',
-      taxRate: 16,
-      serviceChargePercent: 0,
-      targetPrepTimeMin: 15,
-      receiptFooter: 'Shukriya! Visit again.',
-      orderingEnabled: true,
-      ratingsEnabled: true,
-      defaultLang: 'en',
-      allowWaiterDiscount: true,
-      planId: params.planId,
-      status: 'active',
-      ownerUid,
-      ratingAvg: 4.8,
-      ratingCount: 0,
-      createdAt: serverTimestamp(),
-    });
-
-    await setDoc(doc(db, 'users', ownerUid), {
-      uid: ownerUid,
-      name: params.ownerName.trim().slice(0, 100),
-      email: params.ownerEmail.trim().toLowerCase().slice(0, 150),
-      role: 'owner',
-      restaurantId: restId,
-      active: true,
-      createdAt: serverTimestamp(),
-    });
-
     const planSnap = await getDoc(doc(db, 'plans', params.planId));
     const plan = planSnap.exists() ? (planSnap.data() as Plan) : null;
+    const graceDays = plan?.gracePeriodDays ?? 7;
+    const now = Date.now();
+    const monthlyPrice = plan?.priceMonthly ?? 9999;
+    const amount =
+      cycle === 'yearly'
+        ? plan?.priceYearly ?? monthlyPrice * 10
+        : monthlyPrice;
+    const isFree = amount === 0;
+    const durationMs = (isFree ? 3650 : cycle === 'yearly' ? 365 : 30) * 86400000;
+    const expiresAtMs = now + durationMs;
+    const graceUntilMs = expiresAtMs + graceDays * 86400000;
+
+    await createStaffAuthAccount(
+      params.ownerEmail.trim(),
+      params.ownerPassword,
+      async (ownerUid) => {
+        await setDoc(restRef, {
+          name: params.name.trim().slice(0, 120),
+          slug: cleanSlug.slice(0, 80),
+          logoUrl: trimmedLogo.slice(0, MAX_IMAGE_STRING_LENGTH),
+          address: params.address.trim().slice(0, 200),
+          city: params.city.trim().slice(0, 80),
+          phone: params.phone.trim().slice(0, 30),
+          openingHours: params.openingHours.trim().slice(0, 80),
+          currency: 'Rs',
+          taxRate: 16,
+          serviceChargePercent: 0,
+          targetPrepTimeMin: 15,
+          receiptFooter: 'Shukriya! Visit again.',
+          orderingEnabled: true,
+          ratingsEnabled: true,
+          defaultLang: 'en',
+          allowWaiterDiscount: true,
+          planId: params.planId,
+          status: 'active',
+          ownerUid,
+          ratingAvg: 4.8,
+          ratingCount: 0,
+          billingCycle: cycle,
+          subscriptionStatus: isFree ? 'active' : 'trialing',
+          subscriptionExpiresAtMs: expiresAtMs,
+          graceUntilMs,
+          createdAt: serverTimestamp(),
+        });
+
+        await setDoc(doc(db, 'users', ownerUid), {
+          uid: ownerUid,
+          name: params.ownerName.trim().slice(0, 100),
+          email: params.ownerEmail.trim().toLowerCase().slice(0, 150),
+          role: 'owner',
+          restaurantId: restId,
+          active: true,
+          emailVerified: false,
+          createdAt: serverTimestamp(),
+        });
+      }
+    );
+
     const subRef = doc(collection(db, 'subscriptions'));
     await setDoc(subRef, {
       restaurantId: restId,
       restaurantName: params.name.trim().slice(0, 120),
       planId: params.planId,
       planName: plan?.name || 'Pro',
-      amount: plan?.priceMonthly || 9999,
+      amount: Math.max(0, Math.round(amount)),
+      billingCycle: cycle,
       period: todayDateKey().slice(0, 7),
-      status: 'due',
+      status: isFree ? 'paid' : 'due',
       dueDate: todayDateKey(),
+      ...(isFree
+        ? {
+            paymentMethod: 'free_ad_supported',
+            verifiedBy: 'Free Plan',
+            paidAt: serverTimestamp(),
+          }
+        : {}),
     });
 
     await createTable({
@@ -1164,6 +1520,7 @@ export async function createRestaurantWithOwner(params: {
       restaurantSlug: cleanSlug,
       label: 'T01',
       seats: 4,
+      skipLimitCheck: true,
     });
 
     if (params.actor) {
@@ -1171,7 +1528,7 @@ export async function createRestaurantWithOwner(params: {
         restaurantId: 'platform',
         action: 'restaurant_created',
         target: params.name,
-        details: `Created branch in ${params.city} on ${plan?.name || params.planId} plan`,
+        details: `Created branch in ${params.city} on ${plan?.name || params.planId} (${cycle}) plan`,
         actorName: params.actor.name,
         actorRole: params.actor.role,
       });
@@ -1191,6 +1548,7 @@ export async function toggleRestaurantStatus(
   try {
     await updateDoc(doc(db, 'restaurants', restaurant.id), {
       status: nextStatus,
+      subscriptionStatus: nextStatus === 'suspended' ? 'suspended' : 'active',
       updatedAt: serverTimestamp(),
     });
     if (actor) {
@@ -1232,33 +1590,143 @@ export async function deleteRestaurant(restaurantId: string): Promise<void> {
 }
 
 export async function savePlan(plan: Plan): Promise<void> {
-  const path = `plans/${plan.id}`;
+  const safePlanId = sanitizeId(plan.id || `plan_${Date.now().toString(36)}`);
+  const path = `plans/${safePlanId}`;
   try {
-    await setDoc(doc(db, 'plans', plan.id), {
+    await setDoc(doc(db, 'plans', safePlanId), {
       name: plan.name.trim().slice(0, 60),
       priceMonthly: Math.max(0, Math.round(plan.priceMonthly)),
+      priceYearly: Math.max(
+        0,
+        Math.round(plan.priceYearly ?? plan.priceMonthly * 10)
+      ),
+      gracePeriodDays: Math.max(0, Math.min(90, Math.round(plan.gracePeriodDays ?? 7))),
       features: plan.features.slice(0, 15),
       maxTables: Math.max(1, Math.round(plan.maxTables)),
       maxStaff: Math.max(1, Math.round(plan.maxStaff)),
       maxOrdersPerMonth: Math.max(1, Math.round(plan.maxOrdersPerMonth)),
-      hasKitchenDisplay: plan.hasKitchenDisplay,
-      hasWaiterDashboard: plan.hasWaiterDashboard,
-      hasReports: plan.hasReports,
+      hasKitchenDisplay: Boolean(plan.hasKitchenDisplay),
+      hasWaiterDashboard: Boolean(plan.hasWaiterDashboard),
+      hasReports: Boolean(plan.hasReports),
+      hasInventory: plan.hasInventory ?? false,
+      hasDelivery: plan.hasDelivery ?? false,
+      hasReservations: plan.hasReservations ?? false,
+      hasLoyalty: plan.hasLoyalty ?? false,
+      showAds: plan.showAds ?? plan.priceMonthly === 0,
     });
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, path);
   }
 }
 
-export async function markSubscriptionPaid(sub: SubscriptionPayment): Promise<void> {
+export async function updateRestaurantFeatureOverrides(
+  restaurant: Restaurant,
+  featureOverrides: Partial<PlanFeatureFlags>,
+  actor?: UserProfile | null
+): Promise<void> {
+  const path = `restaurants/${restaurant.id}`;
+  const cleanOverrides: Partial<PlanFeatureFlags> = {};
+  for (const key of PLAN_FEATURE_KEYS) {
+    if (typeof featureOverrides[key] === 'boolean') {
+      cleanOverrides[key] = featureOverrides[key];
+    }
+  }
+  try {
+    await updateDoc(doc(db, 'restaurants', restaurant.id), {
+      featureOverrides: cleanOverrides,
+      updatedAt: serverTimestamp(),
+    });
+    if (actor) {
+      await writeAuditLog({
+        restaurantId: restaurant.id,
+        action: 'restaurant_features_updated',
+        target: restaurant.name,
+        details: `Updated feature overrides: ${JSON.stringify(cleanOverrides)}`,
+        actorName: actor.name,
+        actorRole: actor.role,
+      });
+    }
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
+export async function markSubscriptionPaid(
+  sub: SubscriptionPayment,
+  actor?: UserProfile | null
+): Promise<void> {
   const path = `subscriptions/${sub.id}`;
   try {
     await updateDoc(doc(db, 'subscriptions', sub.id), {
       status: 'paid',
+      verifiedBy: actor?.name || 'Super Admin',
       paidAt: serverTimestamp(),
     });
   } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
+export async function renewRestaurantSubscription(params: {
+  restaurant: Restaurant;
+  plan: Plan;
+  billingCycle: BillingCycle;
+  paymentMethod: string;
+  referenceNote: string;
+  actor: UserProfile;
+}): Promise<void> {
+  const restRef = doc(db, 'restaurants', params.restaurant.id);
+  const subRef = doc(collection(db, 'subscriptions'));
+  const amount =
+    params.billingCycle === 'yearly'
+      ? params.plan.priceYearly ?? params.plan.priceMonthly * 10
+      : params.plan.priceMonthly;
+  const isFree = amount === 0;
+  const durationDays = isFree ? 3650 : params.billingCycle === 'yearly' ? 365 : 30;
+  const graceDays = params.plan.gracePeriodDays ?? 7;
+  const baseMs = Math.max(Date.now(), params.restaurant.subscriptionExpiresAtMs || 0);
+  const nextExpiryMs = baseMs + durationDays * 86400000;
+  const nextGraceMs = nextExpiryMs + graceDays * 86400000;
+
+  try {
+    await runTransaction(db, async (tx) => {
+      tx.update(restRef, {
+        planId: params.plan.id,
+        billingCycle: params.billingCycle,
+        status: 'active',
+        subscriptionStatus: 'active',
+        subscriptionExpiresAtMs: nextExpiryMs,
+        graceUntilMs: nextGraceMs,
+        updatedAt: serverTimestamp(),
+      });
+
+      tx.set(subRef, {
+        restaurantId: params.restaurant.id,
+        restaurantName: params.restaurant.name.slice(0, 120),
+        planId: params.plan.id,
+        planName: params.plan.name.slice(0, 60),
+        amount: Math.max(0, Math.round(amount)),
+        billingCycle: params.billingCycle,
+        period: todayDateKey().slice(0, 7),
+        status: 'paid',
+        dueDate: todayDateKey(),
+        paymentMethod: (isFree ? 'free_ad_supported' : params.paymentMethod).trim().slice(0, 40),
+        referenceNote: params.referenceNote.trim().slice(0, 160),
+        verifiedBy: params.actor.name.slice(0, 100),
+        paidAt: serverTimestamp(),
+      });
+    });
+
+    await writeAuditLog({
+      restaurantId: params.restaurant.id,
+      action: 'subscription_renewed',
+      target: params.restaurant.name,
+      details: `Renewed ${params.plan.name} (${params.billingCycle}) Rs ${amount} via ${params.paymentMethod}`,
+      actorName: params.actor.name,
+      actorRole: params.actor.role,
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `restaurants/${params.restaurant.id}`);
   }
 }
 
@@ -1268,16 +1736,157 @@ export async function autoPauseOverdueRestaurants(
   actor?: UserProfile | null
 ): Promise<number> {
   const overdueRestIds = new Set(
-    subscriptions.filter((s) => s.status === 'overdue').map((s) => s.restaurantId)
+    subscriptions
+      .filter((s) => s.status === 'overdue' && s.amount > 0)
+      .map((s) => s.restaurantId)
   );
+  const now = Date.now();
   let pausedCount = 0;
   for (const r of restaurants) {
-    if (overdueRestIds.has(r.id) && r.status === 'active') {
+    const pastGrace = Boolean(r.graceUntilMs && r.graceUntilMs > 0 && now > r.graceUntilMs);
+    if ((overdueRestIds.has(r.id) || pastGrace) && r.status === 'active') {
       await toggleRestaurantStatus(r, 'suspended', actor);
       pausedCount += 1;
     }
   }
   return pausedCount;
+}
+
+// -----------------------------------------------------------------------------
+// Platform Brand Ads (Free Plan Monetization)
+// -----------------------------------------------------------------------------
+
+export function subscribeBrandAds(cb: (ads: BrandAd[]) => void): Unsubscribe {
+  const path = 'brandAds';
+  return onSnapshot(
+    collection(db, path),
+    (snap) => {
+      const list = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<BrandAd, 'id'>) }));
+      list.sort((a, b) => timestampToMillis(b.createdAt) - timestampToMillis(a.createdAt));
+      cb(list);
+    },
+    (err) => {
+      if (isTransientFirestoreOfflineError(err)) return;
+      handleFirestoreError(err, OperationType.LIST, path);
+    }
+  );
+}
+
+export function subscribeActiveBrandAds(cb: (ads: BrandAd[]) => void): Unsubscribe {
+  const path = 'brandAds';
+  const q = query(collection(db, path), where('active', '==', true));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const list = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<BrandAd, 'id'>) }));
+      list.sort((a, b) => timestampToMillis(b.createdAt) - timestampToMillis(a.createdAt));
+      cb(list);
+    },
+    (err) => {
+      if (isTransientFirestoreOfflineError(err)) return;
+      // Non-fatal fallback for storefront ads so menu ordering is never disrupted
+    }
+  );
+}
+
+export async function saveBrandAd(
+  ad: {
+    id?: string;
+    brandName: string;
+    title: string;
+    tagline: string;
+    ctaLabel: string;
+    targetUrl: string;
+    imageUrl?: string;
+    placement: BrandAdPlacement;
+    monthlyRateRs: number;
+    active: boolean;
+  },
+  actor?: UserProfile | null
+): Promise<void> {
+  const cleanUrl = ad.targetUrl.trim();
+  if (!isValidHttpUrl(cleanUrl)) {
+    throw new Error('Destination link must start with https:// or http://.');
+  }
+  const trimmedImg = (ad.imageUrl || '').trim();
+  if (trimmedImg && !isValidImageUrlInput(trimmedImg)) {
+    throw new Error('Ad banner image must be an uploaded image or a valid http(s) URL.');
+  }
+  const ref = ad.id ? doc(db, 'brandAds', ad.id) : doc(collection(db, 'brandAds'));
+  const path = `brandAds/${ref.id}`;
+  try {
+    if (ad.id) {
+      await updateDoc(ref, {
+        brandName: ad.brandName.trim().slice(0, 80),
+        title: ad.title.trim().slice(0, 120),
+        tagline: ad.tagline.trim().slice(0, 200),
+        ctaLabel: ad.ctaLabel.trim().slice(0, 40),
+        targetUrl: cleanUrl.slice(0, 300),
+        imageUrl: trimmedImg.slice(0, MAX_IMAGE_STRING_LENGTH),
+        placement: ad.placement,
+        monthlyRateRs: Math.max(0, Math.round(ad.monthlyRateRs)),
+        active: Boolean(ad.active),
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(ref, {
+        brandName: ad.brandName.trim().slice(0, 80),
+        title: ad.title.trim().slice(0, 120),
+        tagline: ad.tagline.trim().slice(0, 200),
+        ctaLabel: ad.ctaLabel.trim().slice(0, 40),
+        targetUrl: cleanUrl.slice(0, 300),
+        imageUrl: trimmedImg.slice(0, MAX_IMAGE_STRING_LENGTH),
+        placement: ad.placement,
+        monthlyRateRs: Math.max(0, Math.round(ad.monthlyRateRs)),
+        active: Boolean(ad.active),
+        impressions: 0,
+        clicks: 0,
+        createdAt: serverTimestamp(),
+      });
+    }
+    if (actor) {
+      await writeAuditLog({
+        restaurantId: 'platform',
+        action: ad.id ? 'brand_ad_updated' : 'brand_ad_created',
+        target: ad.brandName,
+        details: `${ad.title} · Rs ${Math.round(ad.monthlyRateRs)}/mo · active=${ad.active}`,
+        actorName: actor.name,
+        actorRole: actor.role,
+      });
+    }
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+export async function deleteBrandAd(adId: string): Promise<void> {
+  try {
+    await deleteDoc(doc(db, 'brandAds', adId));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, `brandAds/${adId}`);
+  }
+}
+
+export async function recordBrandAdImpression(adId: string): Promise<void> {
+  if (!auth.currentUser) return;
+  try {
+    await updateDoc(doc(db, 'brandAds', adId), {
+      impressions: increment(1),
+    });
+  } catch {
+    // Non-blocking metrics counter
+  }
+}
+
+export async function recordBrandAdClick(adId: string): Promise<void> {
+  if (!auth.currentUser) return;
+  try {
+    await updateDoc(doc(db, 'brandAds', adId), {
+      clicks: increment(1),
+    });
+  } catch {
+    // Non-blocking metrics counter
+  }
 }
 
 export async function checkRestaurantExists(): Promise<boolean> {

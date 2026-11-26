@@ -71,7 +71,7 @@ const warmedImageUrls = new Set<string>();
 async function prewarmMenuImages(urls: string[]): Promise<void> {
   if (typeof caches === 'undefined' || !navigator.onLine) return;
   const targets = urls
-    .filter((u) => Boolean(u) && !warmedImageUrls.has(u))
+    .filter((u) => Boolean(u) && !u.startsWith('data:') && !warmedImageUrls.has(u))
     .slice(0, MAX_PREWARM_IMAGES);
 
   if (targets.length === 0) return;

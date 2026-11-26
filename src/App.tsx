@@ -248,6 +248,46 @@ export default function App() {
                       }
                     />
                     <Route
+                      path="/admin/delivery"
+                      element={
+                        <RoleGuard roles={['owner']}>
+                          <AdminPage />
+                        </RoleGuard>
+                      }
+                    />
+                    <Route
+                      path="/admin/reservations"
+                      element={
+                        <RoleGuard roles={['owner']}>
+                          <AdminPage />
+                        </RoleGuard>
+                      }
+                    />
+                    <Route
+                      path="/admin/expenses"
+                      element={
+                        <RoleGuard roles={['owner']}>
+                          <AdminPage />
+                        </RoleGuard>
+                      }
+                    />
+                    <Route
+                      path="/admin/shifts"
+                      element={
+                        <RoleGuard roles={['owner']}>
+                          <AdminPage />
+                        </RoleGuard>
+                      }
+                    />
+                    <Route
+                      path="/admin/loyalty"
+                      element={
+                        <RoleGuard roles={['owner']}>
+                          <AdminPage />
+                        </RoleGuard>
+                      }
+                    />
+                    <Route
                       path="/admin/reports"
                       element={
                         <RoleGuard roles={['owner']}>

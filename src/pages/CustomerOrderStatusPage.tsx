@@ -6,20 +6,24 @@ import { BrandLogo } from '../components/shared/BrandLogo';
 import { EASE_OUT } from '../components/shared/MotionPrimitives';
 import { OfflineBanner } from '../components/shared/OfflineBanner';
 import { ReceiptCard } from '../components/shared/ReceiptCard';
+import { SponsoredAdBanner } from '../components/shared/SponsoredAdBanner';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
+import { resolveRestaurantFeatures } from '../lib/features';
 import { t } from '../lib/i18n';
 import { restaurant as mockRestaurant, STORAGE_KEYS } from '../lib/mock';
 import { formatRs } from '../lib/pricing';
 import {
   createServiceRequest,
   submitOrderRating,
+  subscribeActiveBrandAds,
   subscribeCustomerOrders,
   subscribeOrderById,
+  subscribePlanById,
   subscribeRestaurantBySlug,
   timestampToMillis,
 } from '../services/firestoreService';
-import type { Language, Order, Restaurant } from '../types/models';
+import type { BrandAd, Language, Order, Plan, Restaurant } from '../types/models';
 
 const LANG_KEY = STORAGE_KEYS.lang;
 
@@ -30,10 +34,13 @@ export const CustomerOrderStatusPage: React.FC = () => {
   const reduced = useReducedMotion();
 
   const [restaurant, setRestaurant] = useState<Restaurant | null>(null);
+  const [plan, setPlan] = useState<Plan | null>(null);
+  const [brandAds, setBrandAds] = useState<BrandAd[]>([]);
   const [order, setOrder] = useState<Order | null | undefined>(undefined);
   const [sessionOrders, setSessionOrders] = useState<Order[]>([]);
   const [nowMs, setNowMs] = useState(Date.now());
   const [serviceNotice, setServiceNotice] = useState<string | null>(null);
+  const [serviceError, setServiceError] = useState<string | null>(null);
   const [rating, setRating] = useState(5);
   const [ratingComment, setRatingComment] = useState('');
   const [ratingBusy, setRatingBusy] = useState(false);
@@ -57,6 +64,24 @@ export const CustomerOrderStatusPage: React.FC = () => {
     if (!restaurantSlug) return;
     return subscribeRestaurantBySlug(restaurantSlug, setRestaurant);
   }, [restaurantSlug]);
+
+  useEffect(() => {
+    if (!restaurant?.planId) return;
+    return subscribePlanById(restaurant.planId, setPlan);
+  }, [restaurant?.planId]);
+
+  const resolvedFeatures = useMemo(
+    () => resolveRestaurantFeatures(plan, restaurant),
+    [plan, restaurant]
+  );
+
+  useEffect(() => {
+    if (!resolvedFeatures.showAds) {
+      setBrandAds([]);
+      return;
+    }
+    return subscribeActiveBrandAds(setBrandAds);
+  }, [resolvedFeatures.showAds]);
 
   useEffect(() => {
     if (!orderId || !firebaseUser?.uid) return;
@@ -90,23 +115,31 @@ export const CustomerOrderStatusPage: React.FC = () => {
 
   const handleServiceAction = async (type: 'call_waiter' | 'request_bill') => {
     if (!restaurant || !order) return;
-    await createServiceRequest({
-      restaurantId: restaurant.id,
-      tableId: order.tableId,
-      tableLabel: order.tableLabel,
-      sessionId: order.sessionId,
-      type,
-    });
-    setServiceNotice(t(lang, 'requestSent'));
-    window.setTimeout(() => setServiceNotice(null), 4000);
+    setServiceError(null);
+    try {
+      await createServiceRequest({
+        restaurantId: restaurant.id,
+        tableId: order.tableId,
+        tableLabel: order.tableLabel,
+        sessionId: order.sessionId,
+        type,
+      });
+      setServiceNotice(t(lang, 'requestSent'));
+      window.setTimeout(() => setServiceNotice(null), 4000);
+    } catch (err) {
+      setServiceError(err instanceof Error ? err.message : 'Unable to send service request.');
+    }
   };
 
   const handleRatingSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!order) return;
+    setServiceError(null);
     setRatingBusy(true);
     try {
       await submitOrderRating(order.id, rating, ratingComment);
+    } catch (err) {
+      setServiceError(err instanceof Error ? err.message : 'Unable to submit rating.');
     } finally {
       setRatingBusy(false);
     }
@@ -277,7 +310,9 @@ export const CustomerOrderStatusPage: React.FC = () => {
                       {isDone || isReadyNow ? (
                         <Check className="w-4 h-4 shrink-0" />
                       ) : (
-                        <span className="w-2 h-2 rounded-full bg-current shrink-0" />
+                        <span className="text-[11px] font-semibold tabular-nums shrink-0 opacity-75">
+                          {idx + 1}.
+                        </span>
                       )}
                       <span className="leading-tight">{step.label}</span>
                     </motion.li>
@@ -313,6 +348,12 @@ export const CustomerOrderStatusPage: React.FC = () => {
             <span className="font-semibold text-carrot tabular-nums text-end">
               {formatRs(sessionTotal)}
             </span>
+          </div>
+        )}
+
+        {serviceError && (
+          <div role="alert" className="bg-tomato/10 border border-tomato rounded-[6px] p-3 text-sm text-ink text-center">
+            {serviceError}
           </div>
         )}
 
@@ -400,6 +441,15 @@ export const CustomerOrderStatusPage: React.FC = () => {
               </form>
             )}
           </section>
+        )}
+        {/* Free Plan Sponsor Banner */}
+        {resolvedFeatures.showAds && brandAds.length > 0 && (
+          <SponsoredAdBanner
+            ads={brandAds}
+            placement="order_status"
+            lang={lang}
+            hasAuthSession={Boolean(firebaseUser)}
+          />
         )}
       </main>
     </div>

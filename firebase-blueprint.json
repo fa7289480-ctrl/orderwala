@@ -2,12 +2,12 @@
   "entities": {
     "Restaurant": {
       "title": "Restaurant",
-      "description": "Multi-tenant Pakistani restaurant branch configuration and public profile.",
+      "description": "Multi-tenant Pakistani restaurant branch configuration, subscription status, and public profile.",
       "type": "object",
       "properties": {
         "name": { "type": "string", "minLength": 2, "maxLength": 120 },
         "slug": { "type": "string", "minLength": 2, "maxLength": 80, "pattern": "^[a-z0-9\\-]+$" },
-        "logoUrl": { "type": "string", "maxLength": 500 },
+        "logoUrl": { "type": "string", "maxLength": 65000 },
         "address": { "type": "string", "minLength": 3, "maxLength": 200 },
         "city": { "type": "string", "minLength": 2, "maxLength": 80 },
         "phone": { "type": "string", "maxLength": 30 },
@@ -26,7 +26,16 @@
         "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
         "ratingAvg": { "type": "number" },
         "ratingCount": { "type": "number" },
-        "createdAt": { "type": "string", "format": "date-time" }
+        "billingCycle": { "type": "string", "enum": ["monthly", "yearly"] },
+        "subscriptionStatus": { "type": "string", "enum": ["trialing", "active", "grace", "expired", "suspended"] },
+        "subscriptionExpiresAtMs": { "type": "number" },
+        "graceUntilMs": { "type": "number" },
+        "monthlyOrderCount": { "type": "number" },
+        "monthlyOrderPeriod": { "type": "string", "maxLength": 10 },
+        "notificationSettings": { "type": "object" },
+        "featureOverrides": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": [
         "name",
@@ -59,6 +68,7 @@
         "role": { "type": "string", "enum": ["super_admin", "owner", "waiter", "kitchen", "cashier"] },
         "restaurantId": { "type": "string", "maxLength": 128 },
         "active": { "type": "boolean" },
+        "emailVerified": { "type": "boolean" },
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["uid", "name", "email", "role", "restaurantId", "active", "createdAt"]
@@ -88,7 +98,7 @@
         "descriptionEn": { "type": "string", "maxLength": 220 },
         "descriptionUr": { "type": "string", "maxLength": 220 },
         "price": { "type": "number" },
-        "imageUrl": { "type": "string", "maxLength": 500 },
+        "imageUrl": { "type": "string", "maxLength": 65000 },
         "popular": { "type": "boolean" },
         "available": { "type": "boolean" },
         "prepTimeMin": { "type": "number" },
@@ -132,7 +142,7 @@
     },
     "Order": {
       "title": "Order",
-      "description": "Customer or waiter-created table order with server-verified timestamps and lifecycle status.",
+      "description": "Dine-in, takeaway, or delivery order with server timestamps, refund state, and lifecycle transitions.",
       "type": "object",
       "properties": {
         "restaurantId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
@@ -152,7 +162,22 @@
         "status": { "type": "string", "enum": ["received", "preparing", "ready", "served", "completed", "cancelled"] },
         "paymentStatus": { "type": "string", "enum": ["unpaid", "paid"] },
         "paymentMethod": { "type": "string", "enum": ["unpaid", "cash", "card", "jazzcash", "easypaisa"] },
-        "source": { "type": "string", "enum": ["qr", "waiter"] },
+        "source": { "type": "string", "enum": ["qr", "waiter", "pos"] },
+        "orderType": { "type": "string", "enum": ["dine_in", "takeaway", "delivery"] },
+        "customerName": { "type": "string", "maxLength": 100 },
+        "customerPhone": { "type": "string", "maxLength": 30 },
+        "deliveryAddress": { "type": "string", "maxLength": 220 },
+        "riderId": { "type": "string", "maxLength": 128 },
+        "riderName": { "type": "string", "maxLength": 100 },
+        "idempotencyKey": { "type": "string", "maxLength": 128 },
+        "inventoryDeducted": { "type": "boolean" },
+        "refundStatus": { "type": "string", "enum": ["none", "partial", "full"] },
+        "refundAmount": { "type": "number" },
+        "refundReason": { "type": "string", "maxLength": 200 },
+        "refundedBy": { "type": "string", "maxLength": 100 },
+        "loyaltyAccountId": { "type": "string", "maxLength": 128 },
+        "loyaltyPointsEarned": { "type": "number" },
+        "loyaltyPointsRedeemed": { "type": "number" },
         "cancelledBy": { "type": "string", "maxLength": 100 },
         "cancelReason": { "type": "string", "maxLength": 200 },
         "rating": { "type": "number" },
@@ -211,18 +236,25 @@
     },
     "Plan": {
       "title": "Plan",
-      "description": "SaaS subscription tier with monthly PKR pricing and feature limits.",
+      "description": "SaaS subscription tier with monthly/yearly PKR pricing, grace period, and feature limits.",
       "type": "object",
       "properties": {
         "name": { "type": "string", "minLength": 1, "maxLength": 60 },
         "priceMonthly": { "type": "number" },
+        "priceYearly": { "type": "number" },
+        "gracePeriodDays": { "type": "number" },
         "features": { "type": "array" },
         "maxTables": { "type": "number" },
         "maxStaff": { "type": "number" },
         "maxOrdersPerMonth": { "type": "number" },
         "hasKitchenDisplay": { "type": "boolean" },
         "hasWaiterDashboard": { "type": "boolean" },
-        "hasReports": { "type": "boolean" }
+        "hasReports": { "type": "boolean" },
+        "hasInventory": { "type": "boolean" },
+        "hasDelivery": { "type": "boolean" },
+        "hasReservations": { "type": "boolean" },
+        "hasLoyalty": { "type": "boolean" },
+        "showAds": { "type": "boolean" }
       },
       "required": [
         "name",
@@ -238,7 +270,7 @@
     },
     "SubscriptionPayment": {
       "title": "SubscriptionPayment",
-      "description": "Restaurant SaaS subscription invoice and payment record.",
+      "description": "Restaurant SaaS subscription invoice and payment verification record.",
       "type": "object",
       "properties": {
         "restaurantId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
@@ -246,16 +278,20 @@
         "planId": { "type": "string", "minLength": 1, "maxLength": 64 },
         "planName": { "type": "string", "minLength": 1, "maxLength": 60 },
         "amount": { "type": "number" },
+        "billingCycle": { "type": "string", "enum": ["monthly", "yearly"] },
         "period": { "type": "string", "minLength": 4, "maxLength": 20 },
         "status": { "type": "string", "enum": ["paid", "due", "overdue"] },
         "dueDate": { "type": "string", "minLength": 4, "maxLength": 30 },
+        "paymentMethod": { "type": "string", "maxLength": 40 },
+        "referenceNote": { "type": "string", "maxLength": 160 },
+        "verifiedBy": { "type": "string", "maxLength": 100 },
         "paidAt": { "type": "string", "format": "date-time" }
       },
       "required": ["restaurantId", "restaurantName", "planId", "planName", "amount", "period", "status", "dueDate"]
     },
     "AuditLog": {
       "title": "AuditLog",
-      "description": "Immutable operational audit trail for menu, order, staff, and platform changes.",
+      "description": "Immutable operational audit trail for menu, order, staff, refund, and platform changes.",
       "type": "object",
       "properties": {
         "restaurantId": { "type": "string", "minLength": 1, "maxLength": 128 },
@@ -268,6 +304,245 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["restaurantId", "actorUid", "actorName", "actorRole", "action", "target", "details", "createdAt"]
+    },
+    "Ingredient": {
+      "title": "Ingredient",
+      "description": "Raw inventory ingredient with live stock balance, alert threshold, and unit cost.",
+      "type": "object",
+      "properties": {
+        "restaurantId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "unit": { "type": "string", "enum": ["kg", "g", "L", "ml", "pcs"] },
+        "currentStock": { "type": "number" },
+        "minStockAlert": { "type": "number" },
+        "costPerUnit": { "type": "number" },
+        "supplierId": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["restaurantId", "name", "unit", "currentStock", "minStockAlert", "costPerUnit"]
+    },
+    "Supplier": {
+      "title": "Supplier",
+      "description": "Restaurant ingredient supplier contact.",
+      "type": "object",
+      "properties": {
+        "restaurantId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "phone": { "type": "string", "maxLength": 30 },
+        "category": { "type": "string", "maxLength": 60 },
+        "notes": { "type": "string", "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["restaurantId", "name", "phone", "category"]
+    },
+    "PurchaseRecord": {
+      "title": "PurchaseRecord",
+      "description": "Stock-in purchase entry linked to a supplier and ingredient.",
+      "type": "object",
+      "properties": {
+        "restaurantId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "supplierId": { "type": "string", "maxLength": 128 },
+        "supplierName": { "type": "string", "maxLength": 120 },
+        "ingredientId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ingredientName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "unit": { "type": "string", "enum": ["kg", "g", "L", "ml", "pcs"] },
+        "qty": { "type": "number" },
+        "unitCost": { "type": "number" },
+        "totalCost": { "type": "number" },
+        "invoiceRef": { "type": "string", "maxLength": 80 },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["restaurantId", "ingredientId", "ingredientName", "unit", "qty", "unitCost", "totalCost", "createdBy", "createdAt"]
+    },
+    "Recipe": {
+      "title": "Recipe",
+      "description": "Ingredient bill-of-materials mapped to a menu item.",
+      "type": "object",
+      "properties": {
+        "restaurantId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "menuItemId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "menuItemName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "ingredients": { "type": "array" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["restaurantId", "menuItemId", "menuItemName", "ingredients"]
+    },
+    "StockMovement": {
+      "title": "StockMovement",
+      "description": "Append-only stock ledger for stock-in, order deductions, wastage, and adjustments.",
+      "type": "object",
+      "properties": {
+        "restaurantId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ingredientId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ingredientName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "unit": { "type": "string", "enum": ["kg", "g", "L", "ml", "pcs"] },
+        "type": { "type": "string", "enum": ["stock_in", "order_deduction", "wastage", "adjustment"] },
+        "qtyDelta": { "type": "number" },
+        "previousStock": { "type": "number" },
+        "newStock": { "type": "number" },
+        "referenceId": { "type": "string", "maxLength": 128 },
+        "reason": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "actorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "actorName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["restaurantId", "ingredientId", "ingredientName", "unit", "type", "qtyDelta", "previousStock", "newStock", "reason", "actorUid", "actorName", "createdAt"]
+    },
+    "Reservation": {
+      "title": "Reservation",
+      "description": "Table booking schedule for a restaurant.",
+      "type": "object",
+      "properties": {
+        "restaurantId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "guestName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "guestPhone": { "type": "string", "minLength": 3, "maxLength": 30 },
+        "partySize": { "type": "number" },
+        "dateTimeIso": { "type": "string", "minLength": 10, "maxLength": 40 },
+        "tableId": { "type": "string", "maxLength": 128 },
+        "tableLabel": { "type": "string", "maxLength": 20 },
+        "status": { "type": "string", "enum": ["pending", "confirmed", "seated", "completed", "cancelled"] },
+        "notes": { "type": "string", "maxLength": 250 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["restaurantId", "guestName", "guestPhone", "partySize", "dateTimeIso", "status", "createdAt"]
+    },
+    "DeliveryRider": {
+      "title": "DeliveryRider",
+      "description": "Restaurant delivery rider profile and dispatch status.",
+      "type": "object",
+      "properties": {
+        "restaurantId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "phone": { "type": "string", "minLength": 3, "maxLength": 30 },
+        "vehicle": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "status": { "type": "string", "enum": ["available", "busy", "offline"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["restaurantId", "name", "phone", "vehicle", "status", "createdAt"]
+    },
+    "Expense": {
+      "title": "Expense",
+      "description": "Restaurant operating expense for P&L calculation.",
+      "type": "object",
+      "properties": {
+        "restaurantId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "category": { "type": "string", "enum": ["Ingredients", "Utilities", "Rent", "Salaries", "Maintenance", "Marketing", "Other"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "amount": { "type": "number" },
+        "dateKey": { "type": "string", "minLength": 8, "maxLength": 16 },
+        "notes": { "type": "string", "maxLength": 250 },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["restaurantId", "category", "title", "amount", "dateKey", "createdBy", "createdAt"]
+    },
+    "EmployeeShift": {
+      "title": "EmployeeShift",
+      "description": "Staff shift schedule and clock-in/out attendance tracking.",
+      "type": "object",
+      "properties": {
+        "restaurantId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "staffUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "staffName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "role": { "type": "string", "enum": ["super_admin", "owner", "waiter", "kitchen", "cashier"] },
+        "dateKey": { "type": "string", "minLength": 8, "maxLength": 16 },
+        "startTime": { "type": "string", "minLength": 4, "maxLength": 16 },
+        "endTime": { "type": "string", "minLength": 4, "maxLength": 16 },
+        "status": { "type": "string", "enum": ["scheduled", "clocked_in", "clocked_out", "absent"] },
+        "clockedInAt": { "type": "string", "format": "date-time" },
+        "clockedOutAt": { "type": "string", "format": "date-time" },
+        "notes": { "type": "string", "maxLength": 200 }
+      },
+      "required": ["restaurantId", "staffUid", "staffName", "role", "dateKey", "startTime", "endTime", "status"]
+    },
+    "CashDrawerSession": {
+      "title": "CashDrawerSession",
+      "description": "Cashier shift drawer opening/closing balance and reconciliation variance.",
+      "type": "object",
+      "properties": {
+        "restaurantId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "cashierUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "cashierName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "status": { "type": "string", "enum": ["open", "closed"] },
+        "openingCash": { "type": "number" },
+        "cashSalesRecorded": { "type": "number" },
+        "expectedCash": { "type": "number" },
+        "closingCashActual": { "type": "number" },
+        "variance": { "type": "number" },
+        "notes": { "type": "string", "maxLength": 250 },
+        "openedAt": { "type": "string", "format": "date-time" },
+        "closedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["restaurantId", "cashierUid", "cashierName", "status", "openingCash", "cashSalesRecorded", "expectedCash", "openedAt"]
+    },
+    "LoyaltyAccount": {
+      "title": "LoyaltyAccount",
+      "description": "Customer loyalty account scoped per restaurant.",
+      "type": "object",
+      "properties": {
+        "restaurantId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "customerName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "phone": { "type": "string", "minLength": 5, "maxLength": 30 },
+        "points": { "type": "number" },
+        "totalSpent": { "type": "number" },
+        "visits": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["restaurantId", "customerName", "phone", "points", "totalSpent", "visits", "createdAt"]
+    },
+    "RefundRecord": {
+      "title": "RefundRecord",
+      "description": "Immutable refund ledger entry linked to a paid order.",
+      "type": "object",
+      "properties": {
+        "restaurantId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "orderId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "orderNumber": { "type": "number" },
+        "amount": { "type": "number" },
+        "type": { "type": "string", "enum": ["partial", "full"] },
+        "reason": { "type": "string", "minLength": 2, "maxLength": 200 },
+        "paymentMethod": { "type": "string", "enum": ["unpaid", "cash", "card", "jazzcash", "easypaisa"] },
+        "actorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "actorName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["restaurantId", "orderId", "orderNumber", "amount", "type", "reason", "paymentMethod", "actorUid", "actorName", "createdAt"]
+    },
+    "BrandAd": {
+      "title": "BrandAd",
+      "description": "Third-party sponsor brand ad displayed on Free Plan QR menus and order trackers.",
+      "type": "object",
+      "properties": {
+        "brandName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "title": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "tagline": { "type": "string", "maxLength": 200 },
+        "ctaLabel": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "targetUrl": { "type": "string", "minLength": 8, "maxLength": 300 },
+        "imageUrl": { "type": "string", "maxLength": 65000 },
+        "placement": { "type": "string", "enum": ["menu_banner", "order_status", "both"] },
+        "monthlyRateRs": { "type": "number" },
+        "active": { "type": "boolean" },
+        "impressions": { "type": "number" },
+        "clicks": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "brandName",
+        "title",
+        "tagline",
+        "ctaLabel",
+        "targetUrl",
+        "placement",
+        "monthlyRateRs",
+        "active",
+        "impressions",
+        "clicks",
+        "createdAt"
+      ]
     }
   },
   "firestore": {
@@ -293,7 +568,7 @@
     },
     "/orders/{orderId}": {
       "schema": { "$ref": "#/entities/Order" },
-      "description": "Table orders across lifecycle states."
+      "description": "Dine-in, takeaway, and delivery orders across lifecycle states."
     },
     "/counters/{counterId}": {
       "schema": { "$ref": "#/entities/DailyCounter" },
@@ -314,6 +589,58 @@
     "/auditLog/{logId}": {
       "schema": { "$ref": "#/entities/AuditLog" },
       "description": "Append-only audit trail."
+    },
+    "/ingredients/{ingredientId}": {
+      "schema": { "$ref": "#/entities/Ingredient" },
+      "description": "Raw ingredient inventory per restaurant."
+    },
+    "/suppliers/{supplierId}": {
+      "schema": { "$ref": "#/entities/Supplier" },
+      "description": "Ingredient suppliers per restaurant."
+    },
+    "/purchases/{purchaseId}": {
+      "schema": { "$ref": "#/entities/PurchaseRecord" },
+      "description": "Immutable stock-in purchase records."
+    },
+    "/recipes/{recipeId}": {
+      "schema": { "$ref": "#/entities/Recipe" },
+      "description": "Menu item ingredient recipes."
+    },
+    "/stockMovements/{movementId}": {
+      "schema": { "$ref": "#/entities/StockMovement" },
+      "description": "Append-only stock movement ledger."
+    },
+    "/reservations/{reservationId}": {
+      "schema": { "$ref": "#/entities/Reservation" },
+      "description": "Customer table reservations."
+    },
+    "/deliveryRiders/{riderId}": {
+      "schema": { "$ref": "#/entities/DeliveryRider" },
+      "description": "Delivery rider roster and dispatch status."
+    },
+    "/expenses/{expenseId}": {
+      "schema": { "$ref": "#/entities/Expense" },
+      "description": "Operating expense records."
+    },
+    "/shifts/{shiftId}": {
+      "schema": { "$ref": "#/entities/EmployeeShift" },
+      "description": "Employee shifts and clock-in/out attendance."
+    },
+    "/cashDrawers/{drawerId}": {
+      "schema": { "$ref": "#/entities/CashDrawerSession" },
+      "description": "POS cash drawer reconciliation sessions."
+    },
+    "/loyaltyAccounts/{accountId}": {
+      "schema": { "$ref": "#/entities/LoyaltyAccount" },
+      "description": "Tenant-scoped customer loyalty balances."
+    },
+    "/refunds/{refundId}": {
+      "schema": { "$ref": "#/entities/RefundRecord" },
+      "description": "Append-only order refund records."
+    },
+    "/brandAds/{adId}": {
+      "schema": { "$ref": "#/entities/BrandAd" },
+      "description": "Sponsor brand ads for Free Plan monetization."
     }
   }
 }

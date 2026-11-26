@@ -55,6 +55,8 @@ export const DICTIONARY: Record<Language, Record<string, string>> = {
     offlineNotice: 'You appear to be offline. Your cart is saved locally.',
     offlineCachedMenu: 'Offline mode — showing saved menu. Ordering resumes when connection returns.',
     offlineOrderBlocked: 'You are offline. Your items are saved in your cart — please submit once connection returns.',
+    sponsored: 'Sponsored',
+    adDisclaimer: 'Partner brand promotion on free menu',
   },
   ur: {
     brandTagline: 'اصلی پاکستانی ذائقہ',
@@ -110,6 +112,8 @@ export const DICTIONARY: Record<Language, Record<string, string>> = {
     offlineNotice: 'انٹرنیٹ منقطع ہے۔ آپ کا آرڈر محفوظ ہے۔',
     offlineCachedMenu: 'آف لائن موڈ — محفوظ شدہ مینو دکھایا جا رہا ہے۔ نیٹ بحال ہونے پر آرڈر دیں۔',
     offlineOrderBlocked: 'انٹرنیٹ منقطع ہے۔ آپ کا آرڈر محفوظ ہے — رابطہ بحال ہونے پر دوبارہ کوشش کریں۔',
+    sponsored: 'اشتہار',
+    adDisclaimer: 'فری پلان پر پارٹنر برانڈ پروموشن',
   },
 };
 

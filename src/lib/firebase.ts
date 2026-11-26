@@ -1,7 +1,9 @@
 import { deleteApp, initializeApp } from 'firebase/app';
 import {
   createUserWithEmailAndPassword,
+  deleteUser,
   getAuth,
+  sendEmailVerification,
   signOut as firebaseSignOut,
 } from 'firebase/auth';
 import {
@@ -106,11 +108,14 @@ void testFirestoreConnection();
 /**
  * Creates a Firebase Auth email/password account using an isolated secondary app instance
  * so the currently signed-in Owner or Super Admin session is never displaced.
+ * If `onCreated` (e.g. writing Firestore user/restaurant docs) fails, rolls back by deleting
+ * the newly created Auth account so no orphaned Auth accounts remain.
  */
 export async function createStaffAuthAccount(
   email: string,
-  password: string
-): Promise<{ uid: string }> {
+  password: string,
+  onCreated?: (uid: string) => Promise<void>
+): Promise<{ uid: string; verificationSent: boolean }> {
   const secondaryApp = initializeApp(
     firebaseConfig,
     `staff-creator-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
@@ -119,8 +124,28 @@ export async function createStaffAuthAccount(
   try {
     const credential = await createUserWithEmailAndPassword(secondaryAuth, email, password);
     const uid = credential.user.uid;
-    await firebaseSignOut(secondaryAuth);
-    return { uid };
+    let verificationSent = false;
+    try {
+      if (onCreated) {
+        await onCreated(uid);
+      }
+      try {
+        await sendEmailVerification(credential.user);
+        verificationSent = true;
+      } catch {
+        // Verification dispatch is best-effort (do not fail account creation if blocked)
+      }
+    } catch (downstreamErr) {
+      try {
+        await deleteUser(credential.user);
+      } catch {
+        // Ignore secondary rollback failure; rethrow root error
+      }
+      throw downstreamErr;
+    } finally {
+      await firebaseSignOut(secondaryAuth).catch(() => undefined);
+    }
+    return { uid, verificationSent };
   } finally {
     await deleteApp(secondaryApp);
   }

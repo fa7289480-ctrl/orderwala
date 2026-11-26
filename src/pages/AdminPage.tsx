@@ -6,6 +6,7 @@ import {
   FileDown,
   FileSpreadsheet,
   KeyRound,
+  Lock,
   PackageX,
   Plus,
   Printer,
@@ -20,6 +21,7 @@ import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { CreditLine } from '../components/credit-line';
 import { StaffShell, type BreadcrumbItem } from '../components/layout/StaffShell';
 import { BrandLogo } from '../components/shared/BrandLogo';
+import { ImageUploadField } from '../components/shared/ImageUploadField';
 import {
   BottomSheetModal,
   CountUpNumber,
@@ -27,12 +29,18 @@ import {
   ToggleSwitch,
 } from '../components/shared/MotionPrimitives';
 import { ContentSkeleton } from '../components/shared/PageSkeleton';
+import { SafeImage } from '../components/shared/SafeImage';
 import type { SalesBarDatum } from '../components/shared/SalesBarChart';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { useUnsavedChanges } from '../context/UnsavedChangesContext';
+import {
+  FEATURE_META,
+  isFreePlan,
+  resolveRestaurantFeatures,
+} from '../lib/features';
 import { restaurant as mockRestaurant } from '../lib/mock';
-import { formatRs } from '../lib/pricing';
+import { computePnlSummary, formatRs, getRangeCutoffMs } from '../lib/pricing';
 import { generateBrandedQrPdf } from '../lib/qrPdfGenerator';
 import {
   bulkUpdatePrices,
@@ -59,22 +67,63 @@ import {
   updateRestaurantSettings,
   updateStaffMember,
 } from '../services/firestoreService';
+import {
+  processOrderRefund,
+  subscribeCashDrawers,
+  subscribeDeliveryRiders,
+  subscribeExpenses,
+  subscribeIngredients,
+  subscribeLoyaltyAccounts,
+  subscribePurchases,
+  subscribeRecipes,
+  subscribeRefunds,
+  subscribeReservations,
+  subscribeShifts,
+  subscribeStockMovements,
+  subscribeSuppliers,
+  updateNotificationSettings,
+} from '../services/operationsService';
 import { DEMO_RESTAURANT_ID } from '../services/seedService';
 import type {
   AuditLog,
+  CashDrawerSession,
   Category,
+  DeliveryRider,
   DiningTable,
+  EmployeeShift,
+  Expense,
+  Ingredient,
+  LoyaltyAccount,
   MenuItem,
+  NotificationSettings,
   Order,
   Plan,
+  PurchaseRecord,
+  Recipe,
+  RefundRecord,
+  Reservation,
   Restaurant,
   SpiceLevel,
+  StockMovement,
+  Supplier,
   UserProfile,
 } from '../types/models';
 
 const LazyQrPdfSheetModule = lazy(() =>
   import('../components/admin/QrPdfSheetModule').then((m) => ({
     default: m.QrPdfSheetModule,
+  }))
+);
+
+const LazyInventoryModule = lazy(() =>
+  import('../components/admin/InventoryModule').then((m) => ({
+    default: m.InventoryModule,
+  }))
+);
+
+const LazyOperationsModules = lazy(() =>
+  import('../components/admin/OperationsModules').then((m) => ({
+    default: m.OperationsModules,
   }))
 );
 
@@ -94,6 +143,11 @@ type AdminSection =
   | 'table-detail'
   | 'staff'
   | 'inventory'
+  | 'delivery'
+  | 'reservations'
+  | 'expenses'
+  | 'shifts'
+  | 'loyalty'
   | 'reports'
   | 'settings';
 
@@ -116,6 +170,11 @@ export const AdminPage: React.FC = () => {
     if (p.startsWith('/admin/tables')) return 'tables';
     if (p.startsWith('/admin/staff')) return 'staff';
     if (p.startsWith('/admin/inventory')) return 'inventory';
+    if (p.startsWith('/admin/delivery')) return 'delivery';
+    if (p.startsWith('/admin/reservations')) return 'reservations';
+    if (p.startsWith('/admin/expenses')) return 'expenses';
+    if (p.startsWith('/admin/shifts')) return 'shifts';
+    if (p.startsWith('/admin/loyalty')) return 'loyalty';
     if (p.startsWith('/admin/reports')) return 'reports';
     if (p.startsWith('/admin/settings')) return 'settings';
     return 'dashboard';
@@ -134,9 +193,24 @@ export const AdminPage: React.FC = () => {
   const [staff, setStaff] = useState<UserProfile[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
 
+  // Operations & Inventory states
+  const [ingredients, setIngredients] = useState<Ingredient[]>([]);
+  const [suppliers, setSuppliers] = useState<Supplier[]>([]);
+  const [purchases, setPurchases] = useState<PurchaseRecord[]>([]);
+  const [recipes, setRecipes] = useState<Recipe[]>([]);
+  const [stockMovements, setStockMovements] = useState<StockMovement[]>([]);
+  const [riders, setRiders] = useState<DeliveryRider[]>([]);
+  const [reservations, setReservations] = useState<Reservation[]>([]);
+  const [expenses, setExpenses] = useState<Expense[]>([]);
+  const [shifts, setShifts] = useState<EmployeeShift[]>([]);
+  const [cashDrawers, setCashDrawers] = useState<CashDrawerSession[]>([]);
+  const [loyaltyAccounts, setLoyaltyAccounts] = useState<LoyaltyAccount[]>([]);
+  const [refunds, setRefunds] = useState<RefundRecord[]>([]);
+
   const [chartWindow, setChartWindow] = useState<7 | 30>(7);
   const [notice, setNotice] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [submittingAction, setSubmittingAction] = useState(false);
 
   // Menu form states
   const [catNameEn, setCatNameEn] = useState('');
@@ -145,7 +219,8 @@ export const AdminPage: React.FC = () => {
   const [itemFormDirty, setItemFormDirty] = useState(false);
   const [bulkPercent, setBulkPercent] = useState('5');
 
-  // Inventory filter states
+  // Inventory filter & tab states
+  const [invMode, setInvMode] = useState<'raw' | 'dishes'>('raw');
   const [invFilter, setInvFilter] = useState<'all' | 'available' | 'out'>('all');
   const [invCatFilter, setInvCatFilter] = useState<string>('all');
   const [invSearch, setInvSearch] = useState('');
@@ -162,17 +237,27 @@ export const AdminPage: React.FC = () => {
   const [staffPass, setStaffPass] = useState<string>('');
   const [staffRole, setStaffRole] = useState<'kitchen' | 'waiter' | 'cashier'>('waiter');
 
-  // Orders & Reports filter & cancel
+  // Orders & Reports filter & cancel/refund
   const [orderSearch, setOrderSearch] = useState('');
   const [orderStatusFilter, setOrderStatusFilter] = useState('all');
   const [reportRange, setReportRange] = useState<'today' | '7d' | '30d' | 'all'>('7d');
   const [showFiltersMobile, setShowFiltersMobile] = useState(false);
   const [cancelTarget, setCancelTarget] = useState<Order | null>(null);
   const [cancelReason, setCancelReason] = useState('');
+  const [refundTarget, setRefundTarget] = useState<Order | null>(null);
+  const [refundAmount, setRefundAmount] = useState('');
+  const [refundReason, setRefundReason] = useState('');
 
   // Settings form
   const [settingsDraft, setSettingsDraft] = useState<Partial<Restaurant>>({});
   const [settingsDirty, setSettingsDirty] = useState(false);
+  const [notifDraft, setNotifDraft] = useState<NotificationSettings>({
+    whatsappBusinessNumber: '',
+    webhookUrl: '',
+    notifyOnOrderReceived: true,
+    notifyOnOrderReady: true,
+    notifyOnReservation: true,
+  });
 
   useEffect(() => {
     if (profile?.restaurantId) {
@@ -187,27 +272,38 @@ export const AdminPage: React.FC = () => {
 
   useEffect(() => {
     if (!selectedRestId) return;
-    const u1 = subscribeRestaurantById(selectedRestId, (r) => {
-      setRestaurant(r);
-      if (r) {
-        setSettingsDraft(r);
-        setSettingsDirty(false);
-      }
-    });
-    const u2 = subscribeCategories(selectedRestId, setCategories);
-    const u3 = subscribeMenuItems(selectedRestId, setMenuItems);
-    const u4 = subscribeTables(selectedRestId, setTables);
-    const u5 = subscribeRestaurantOrders(selectedRestId, setOrders);
-    const u6 = subscribeStaffUsers(selectedRestId, setStaff);
-    const u7 = subscribeAuditLogs(setAuditLogs, selectedRestId);
+    const unsubs = [
+      subscribeRestaurantById(selectedRestId, (r) => {
+        setRestaurant(r);
+        if (r) {
+          setSettingsDraft(r);
+          setSettingsDirty(false);
+          if (r.notificationSettings) {
+            setNotifDraft(r.notificationSettings);
+          }
+        }
+      }),
+      subscribeCategories(selectedRestId, setCategories),
+      subscribeMenuItems(selectedRestId, setMenuItems),
+      subscribeTables(selectedRestId, setTables),
+      subscribeRestaurantOrders(selectedRestId, setOrders),
+      subscribeStaffUsers(selectedRestId, setStaff),
+      subscribeAuditLogs(setAuditLogs, selectedRestId),
+      subscribeIngredients(selectedRestId, setIngredients),
+      subscribeSuppliers(selectedRestId, setSuppliers),
+      subscribePurchases(selectedRestId, setPurchases),
+      subscribeRecipes(selectedRestId, setRecipes),
+      subscribeStockMovements(selectedRestId, setStockMovements),
+      subscribeDeliveryRiders(selectedRestId, setRiders),
+      subscribeReservations(selectedRestId, setReservations),
+      subscribeExpenses(selectedRestId, setExpenses),
+      subscribeShifts(selectedRestId, setShifts),
+      subscribeCashDrawers(selectedRestId, setCashDrawers),
+      subscribeLoyaltyAccounts(selectedRestId, setLoyaltyAccounts),
+      subscribeRefunds(selectedRestId, setRefunds),
+    ];
     return () => {
-      u1();
-      u2();
-      u3();
-      u4();
-      u5();
-      u6();
-      u7();
+      for (const u of unsubs) u();
     };
   }, [selectedRestId]);
 
@@ -215,6 +311,23 @@ export const AdminPage: React.FC = () => {
     if (!restaurant?.planId) return;
     return subscribePlanById(restaurant.planId, setPlan);
   }, [restaurant?.planId]);
+
+  const hasFeatureConfig = Boolean(plan || restaurant?.featureOverrides);
+  const features = useMemo(
+    () => resolveRestaurantFeatures(plan, restaurant),
+    [plan, restaurant]
+  );
+
+  const lockedNavKeys = useMemo(() => {
+    if (!hasFeatureConfig) return [];
+    const locked: string[] = [];
+    if (!features.hasInventory) locked.push('inventory');
+    if (!features.hasDelivery) locked.push('delivery');
+    if (!features.hasReservations) locked.push('reservations');
+    if (!features.hasLoyalty) locked.push('loyalty');
+    if (!features.hasReports) locked.push('reports');
+    return locked;
+  }, [hasFeatureConfig, features]);
 
   // Populate Dish Editor draft when entering /admin/menu/new or /admin/menu/:itemId
   const isNewDishRoute = location.pathname === '/admin/menu/new';
@@ -429,50 +542,85 @@ export const AdminPage: React.FC = () => {
     [tables, tableId]
   );
 
+  const pnlSummary = useMemo(() => {
+    const cutoffMs = getRangeCutoffMs(reportRange);
+    return computePnlSummary({
+      grossSales: reportSummary.revenue,
+      cutoffMs,
+      refunds: refunds.map((r) => ({
+        amount: r.amount,
+        createdAtMs: timestampToMillis(r.createdAt),
+      })),
+      purchases: purchases.map((p) => ({
+        totalCost: p.totalCost,
+        createdAtMs: timestampToMillis(p.createdAt),
+      })),
+      expenses: expenses.map((ex) => ({
+        amount: ex.amount,
+        dateKey: ex.dateKey,
+        createdAtMs: timestampToMillis(ex.createdAt),
+      })),
+    });
+  }, [reportSummary.revenue, reportRange, refunds, purchases, expenses]);
+
   // Handlers
   const handleAddCategory = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!restaurant || !catNameEn.trim()) return;
-    await saveCategory({
-      restaurantId: restaurant.id,
-      nameEn: catNameEn,
-      nameUr: catNameUr,
-      sortOrder: categories.length + 1,
-      visible: true,
-    });
-    setCatNameEn('');
-    setCatNameUr('');
-    flash('Category saved.');
+    if (!restaurant || !catNameEn.trim() || submittingAction) return;
+    setSubmittingAction(true);
+    try {
+      await saveCategory({
+        restaurantId: restaurant.id,
+        nameEn: catNameEn,
+        nameUr: catNameUr,
+        sortOrder: categories.length + 1,
+        visible: true,
+      });
+      setCatNameEn('');
+      setCatNameUr('');
+      flash('Category saved.');
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to save category.');
+    } finally {
+      setSubmittingAction(false);
+    }
   };
 
   const handleSaveMenuItem = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!restaurant) return;
-    await saveMenuItem(
-      {
-        id: itemDraft.id,
-        restaurantId: restaurant.id,
-        categoryId: itemDraft.categoryId || categories[0]?.id || '',
-        nameEn: itemDraft.nameEn || 'Untitled Dish',
-        nameUr: itemDraft.nameUr || '',
-        descriptionEn: itemDraft.descriptionEn || '',
-        descriptionUr: itemDraft.descriptionUr || '',
-        price: Number(itemDraft.price || 0),
-        imageUrl: itemDraft.imageUrl || '',
-        popular: Boolean(itemDraft.popular),
-        available: itemDraft.available ?? true,
-        prepTimeMin: Number(itemDraft.prepTimeMin || 15),
-        spiceLevel: (itemDraft.spiceLevel as SpiceLevel) || 'medium',
-        variants: itemDraft.variants || [],
-        addons: itemDraft.addons || [],
-        sortOrder: itemDraft.sortOrder ?? menuItems.length + 1,
-      },
-      profile
-    );
-    setItemFormDirty(false);
-    setDirtyKey('admin-menu-item', false);
-    flash('Menu item saved.');
-    navigate('/admin/menu');
+    if (!restaurant || submittingAction) return;
+    setSubmittingAction(true);
+    try {
+      await saveMenuItem(
+        {
+          id: itemDraft.id,
+          restaurantId: restaurant.id,
+          categoryId: itemDraft.categoryId || categories[0]?.id || '',
+          nameEn: itemDraft.nameEn || 'Untitled Dish',
+          nameUr: itemDraft.nameUr || '',
+          descriptionEn: itemDraft.descriptionEn || '',
+          descriptionUr: itemDraft.descriptionUr || '',
+          price: Number(itemDraft.price || 0),
+          imageUrl: itemDraft.imageUrl || '',
+          popular: Boolean(itemDraft.popular),
+          available: itemDraft.available ?? true,
+          prepTimeMin: Number(itemDraft.prepTimeMin || 15),
+          spiceLevel: (itemDraft.spiceLevel as SpiceLevel) || 'medium',
+          variants: itemDraft.variants || [],
+          addons: itemDraft.addons || [],
+          sortOrder: itemDraft.sortOrder ?? menuItems.length + 1,
+        },
+        profile
+      );
+      setItemFormDirty(false);
+      setDirtyKey('admin-menu-item', false);
+      flash('Menu item saved.');
+      navigate('/admin/menu');
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to save menu item.');
+    } finally {
+      setSubmittingAction(false);
+    }
   };
 
   const handleExportMenuCsv = () => {
@@ -492,34 +640,72 @@ export const AdminPage: React.FC = () => {
     URL.revokeObjectURL(url);
   };
 
-  const handleImportMenuCsv = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file || !restaurant) return;
-    const text = await file.text();
-    const lines = text.split(/\r?\n/).slice(1).filter(Boolean);
-    let imported = 0;
-    for (const line of lines) {
-      const cols = line.split(',').map((c) => c.replace(/^"|"$/g, '').trim());
-      if (!cols[0] || !Number.isFinite(Number(cols[2]))) continue;
-      await saveMenuItem({
-        restaurantId: restaurant.id,
-        categoryId: cols[3] || categories[0]?.id || '',
-        nameEn: cols[0],
-        nameUr: cols[1] || '',
-        price: Number(cols[2]),
-        popular: cols[4] === 'true',
-        available: cols[5] !== 'false',
-        descriptionEn: cols[6] || '',
-        descriptionUr: '',
-        prepTimeMin: 15,
-        spiceLevel: 'medium',
-        variants: [],
-        addons: [],
-        sortOrder: menuItems.length + imported + 1,
-      });
-      imported += 1;
+  const parseCsvLine = (line: string): string[] => {
+    const cells: string[] = [];
+    let current = '';
+    let inQuotes = false;
+    for (let i = 0; i < line.length; i += 1) {
+      const ch = line[i];
+      if (ch === '"') {
+        if (inQuotes && line[i + 1] === '"') {
+          current += '"';
+          i += 1;
+        } else {
+          inQuotes = !inQuotes;
+        }
+      } else if (ch === ',' && !inQuotes) {
+        cells.push(current.trim());
+        current = '';
+      } else {
+        current += ch;
+      }
     }
-    flash(`Imported ${imported} menu items from CSV.`);
+    cells.push(current.trim());
+    return cells;
+  };
+
+  const handleImportMenuCsv = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const input = e.target;
+    const file = input.files?.[0];
+    if (!file || !restaurant || submittingAction) return;
+    setSubmittingAction(true);
+    setErrorMsg(null);
+    try {
+      const text = await file.text();
+      const lines = text.split(/\r?\n/).slice(1).filter((l) => l.trim().length > 0);
+      let imported = 0;
+      for (const line of lines) {
+        const cols = parseCsvLine(line);
+        const parsedPrice = Number(cols[2]);
+        if (!cols[0] || !Number.isFinite(parsedPrice) || parsedPrice <= 0) continue;
+        await saveMenuItem(
+          {
+            restaurantId: restaurant.id,
+            categoryId: cols[3] || categories[0]?.id || '',
+            nameEn: cols[0],
+            nameUr: cols[1] || '',
+            price: Math.round(parsedPrice),
+            popular: cols[4] === 'true',
+            available: cols[5] !== 'false',
+            descriptionEn: cols[6] || '',
+            descriptionUr: '',
+            prepTimeMin: 15,
+            spiceLevel: 'medium',
+            variants: [],
+            addons: [],
+            sortOrder: menuItems.length + imported + 1,
+          },
+          profile
+        );
+        imported += 1;
+      }
+      flash(`Imported ${imported} menu items from CSV.`);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to import menu CSV.');
+    } finally {
+      input.value = '';
+      setSubmittingAction(false);
+    }
   };
 
   const handleExportOrdersCsv = () => {
@@ -541,19 +727,26 @@ export const AdminPage: React.FC = () => {
 
   const handleAddTable = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!restaurant || !newTableLabel.trim()) return;
+    if (!restaurant || !newTableLabel.trim() || submittingAction) return;
     if (plan && tables.length >= plan.maxTables) {
       setErrorMsg(`Plan limit reached (${plan.maxTables} tables). Upgrade to Pro for more tables.`);
       return;
     }
-    await createTable({
-      restaurantId: restaurant.id,
-      restaurantSlug: restaurant.slug,
-      label: newTableLabel,
-      seats: Number(newTableSeats) || 4,
-    });
-    setNewTableLabel('');
-    flash('Table created with QR code.');
+    setSubmittingAction(true);
+    try {
+      await createTable({
+        restaurantId: restaurant.id,
+        restaurantSlug: restaurant.slug,
+        label: newTableLabel,
+        seats: Number(newTableSeats) || 4,
+      });
+      setNewTableLabel('');
+      flash('Table created with QR code.');
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to create table.');
+    } finally {
+      setSubmittingAction(false);
+    }
   };
 
   const handleQuickPdfDownload = async (targetTables: DiningTable[], key: string) => {
@@ -588,14 +781,15 @@ export const AdminPage: React.FC = () => {
 
   const handleInviteStaff = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!restaurant) return;
+    if (!restaurant || submittingAction) return;
     if (plan && staff.length >= plan.maxStaff) {
       setErrorMsg(`Staff limit reached (${plan.maxStaff} accounts) on ${plan.name} plan.`);
       return;
     }
     setErrorMsg(null);
+    setSubmittingAction(true);
     try {
-      await inviteStaffAccount({
+      const { verificationSent } = await inviteStaffAccount({
         restaurantId: restaurant.id,
         name: staffName,
         email: staffEmail,
@@ -607,34 +801,83 @@ export const AdminPage: React.FC = () => {
       setStaffEmail('');
       setStaffPass('');
       setDirtyKey('admin-staff', false);
-      flash('Staff account created.');
+      flash(
+        verificationSent
+          ? 'Staff account created and verification email dispatched.'
+          : 'Staff account created.'
+      );
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Unable to create staff account.');
+    } finally {
+      setSubmittingAction(false);
     }
   };
 
   const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!restaurant) return;
-    await updateRestaurantSettings(restaurant.id, {
-      name: settingsDraft.name || restaurant.name,
-      logoUrl: settingsDraft.logoUrl || '',
-      address: settingsDraft.address || restaurant.address,
-      city: settingsDraft.city || restaurant.city,
-      phone: settingsDraft.phone || '',
-      openingHours: settingsDraft.openingHours || restaurant.openingHours,
-      taxRate: Number(settingsDraft.taxRate ?? 16),
-      serviceChargePercent: Number(settingsDraft.serviceChargePercent ?? 0),
-      targetPrepTimeMin: Number(settingsDraft.targetPrepTimeMin ?? 15),
-      receiptFooter: settingsDraft.receiptFooter || '',
-      orderingEnabled: settingsDraft.orderingEnabled ?? true,
-      ratingsEnabled: settingsDraft.ratingsEnabled ?? true,
-      defaultLang: (settingsDraft.defaultLang as 'en' | 'ur') || 'en',
-      allowWaiterDiscount: settingsDraft.allowWaiterDiscount ?? true,
-    });
-    setSettingsDirty(false);
-    setDirtyKey('admin-settings', false);
-    flash('Restaurant settings updated.');
+    if (!restaurant || submittingAction) return;
+    setSubmittingAction(true);
+    try {
+      await updateRestaurantSettings(restaurant.id, {
+        name: settingsDraft.name || restaurant.name,
+        logoUrl: settingsDraft.logoUrl || '',
+        address: settingsDraft.address || restaurant.address,
+        city: settingsDraft.city || restaurant.city,
+        phone: settingsDraft.phone || '',
+        openingHours: settingsDraft.openingHours || restaurant.openingHours,
+        taxRate: Number(settingsDraft.taxRate ?? 16),
+        serviceChargePercent: Number(settingsDraft.serviceChargePercent ?? 0),
+        targetPrepTimeMin: Number(settingsDraft.targetPrepTimeMin ?? 15),
+        receiptFooter: settingsDraft.receiptFooter || '',
+        orderingEnabled: settingsDraft.orderingEnabled ?? true,
+        ratingsEnabled: settingsDraft.ratingsEnabled ?? true,
+        defaultLang: (settingsDraft.defaultLang as 'en' | 'ur') || 'en',
+        allowWaiterDiscount: settingsDraft.allowWaiterDiscount ?? true,
+      });
+      setSettingsDirty(false);
+      setDirtyKey('admin-settings', false);
+      flash('Restaurant settings updated.');
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to save settings.');
+    } finally {
+      setSubmittingAction(false);
+    }
+  };
+
+  const handleSaveNotifications = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!restaurant || submittingAction) return;
+    setSubmittingAction(true);
+    try {
+      await updateNotificationSettings(restaurant.id, notifDraft);
+      flash('Notification preferences saved.');
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to save notifications.');
+    } finally {
+      setSubmittingAction(false);
+    }
+  };
+
+  const handleRefundSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!refundTarget || !profile || submittingAction) return;
+    setSubmittingAction(true);
+    try {
+      await processOrderRefund({
+        orderId: refundTarget.id,
+        amount: Number(refundAmount),
+        reason: refundReason,
+        actor: profile,
+      });
+      setRefundTarget(null);
+      setRefundAmount('');
+      setRefundReason('');
+      flash('Order refund recorded and logged.');
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Refund failed.');
+    } finally {
+      setSubmittingAction(false);
+    }
   };
 
   const shellMeta: {
@@ -645,7 +888,7 @@ export const AdminPage: React.FC = () => {
     backLabel?: string;
   } = useMemo(() => {
     const planLabel = plan
-      ? `${plan.name} Plan (${formatRs(plan.priceMonthly)}/mo) · ${restaurant?.city || ''}`
+      ? `${plan.name} (${plan.priceMonthly === 0 ? 'Free · Ad-Supported' : `${formatRs(plan.priceMonthly)}/mo`}) · ${restaurant?.city || ''}`
       : restaurant?.city || 'Owner console';
 
     switch (section) {
@@ -696,19 +939,44 @@ export const AdminPage: React.FC = () => {
       case 'inventory':
         return {
           pageTitle: 'Inventory',
-          pageSubtitle: `${menuItems.filter((m) => !m.available).length} items marked out of stock (86)`,
+          pageSubtitle: `${ingredients.filter((i) => i.currentStock <= i.minStockAlert).length} low-stock ingredients · ${menuItems.filter((m) => !m.available).length} dishes 86'd`,
+        };
+      case 'delivery':
+        return {
+          pageTitle: 'Delivery & Riders',
+          pageSubtitle: `${riders.length} riders · ${orders.filter((o) => o.orderType === 'delivery' && o.status !== 'completed' && o.status !== 'cancelled').length} active deliveries`,
+        };
+      case 'reservations':
+        return {
+          pageTitle: 'Table Reservations',
+          pageSubtitle: `${reservations.filter((r) => r.status === 'confirmed' || r.status === 'pending').length} upcoming bookings`,
+        };
+      case 'expenses':
+        return {
+          pageTitle: 'Expenses',
+          pageSubtitle: `Operating costs ledger (${expenses.length} entries)`,
+        };
+      case 'shifts':
+        return {
+          pageTitle: 'Shifts & Cash Drawers',
+          pageSubtitle: 'Staff roster attendance & POS cash reconciliation',
+        };
+      case 'loyalty':
+        return {
+          pageTitle: 'Customer Loyalty',
+          pageSubtitle: `${loyaltyAccounts.length} enrolled loyalty members`,
         };
       case 'reports':
-        return { pageTitle: 'Reports', pageSubtitle: 'Sales trends, tax, payment split & audit logs' };
+        return { pageTitle: 'Reports & P&L', pageSubtitle: 'Sales trends, P&L summary, refunds & audit logs' };
       case 'settings':
-        return { pageTitle: 'Settings', pageSubtitle: 'Branch details, taxes & guest ratings inbox' };
+        return { pageTitle: 'Settings', pageSubtitle: 'Branch details, notifications, taxes & ratings inbox' };
       default:
         return {
           pageTitle: restaurant?.name || 'Owner Dashboard',
           pageSubtitle: planLabel,
         };
     }
-  }, [section, plan, restaurant, menuItems, categories.length, isNewDishRoute, itemDraft.nameEn, tables.length, detailTable, staff.length]);
+  }, [section, plan, restaurant, menuItems, categories.length, isNewDishRoute, itemDraft.nameEn, tables.length, detailTable, staff.length, ingredients, riders.length, orders, reservations, expenses.length, loyaltyAccounts.length]);
 
   const headerActions =
     profile?.role === 'super_admin' && restaurants.length > 0 ? (
@@ -736,6 +1004,7 @@ export const AdminPage: React.FC = () => {
       backTo={shellMeta.backTo}
       backLabel={shellMeta.backLabel}
       headerActions={headerActions}
+      lockedNavKeys={lockedNavKeys}
       footer={<CreditLine className="border-t border-hairline" />}
     >
       <div className="space-y-6">
@@ -747,6 +1016,19 @@ export const AdminPage: React.FC = () => {
         {errorMsg && (
           <div role="alert" className="bg-tomato/10 border border-tomato rounded-[6px] px-4 py-3 text-xs font-medium text-ink no-print">
             {errorMsg}
+          </div>
+        )}
+
+        {/* Subscription Status / Expiry Warning */}
+        {restaurant && (restaurant.subscriptionStatus === 'expired' || restaurant.subscriptionStatus === 'suspended' || (restaurant.subscriptionExpiresAtMs && restaurant.subscriptionExpiresAtMs - Date.now() < 7 * 86400000)) && (
+          <div className="bg-sunshine/25 dark:bg-carrot/15 border border-carrot rounded-[6px] px-4 py-3 text-xs text-ink flex flex-wrap items-center justify-between gap-2 no-print">
+            <span>
+              <strong>Subscription Notice:</strong> Status is{' '}
+              <strong className="capitalize">{restaurant.subscriptionStatus || restaurant.status}</strong>
+              {restaurant.subscriptionExpiresAtMs
+                ? ` · Period ends ${new Date(restaurant.subscriptionExpiresAtMs).toLocaleDateString()}`
+                : ''}. Contact platform Super Admin to renew.
+            </span>
           </div>
         )}
 
@@ -779,6 +1061,63 @@ export const AdminPage: React.FC = () => {
                 </div>
               </div>
             </section>
+
+            {/* Plan, Quota & Enabled Features Summary */}
+            {plan && (
+              <section className="bg-card border border-hairline rounded-[6px] p-4 md:p-5 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-dashed border-hairline">
+                  <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
+                    <span className="font-display text-base font-semibold text-ink">
+                      {plan.name}
+                    </span>
+                    <span className="text-xs font-semibold tabular-nums text-carrot">
+                      {isFreePlan(plan) || plan.priceMonthly === 0
+                        ? 'Free · Rs 0/mo'
+                        : `${formatRs(plan.priceMonthly)}/mo`}
+                    </span>
+                    {features.showAds && (
+                      <span className="text-xs font-medium text-forest dark:text-sunshine">
+                        · Sponsor brand ads active on QR menu
+                      </span>
+                    )}
+                  </div>
+                  <div className="text-xs text-muted tabular-nums">
+                    Tables {tables.length}/{plan.maxTables} · Staff {staff.length}/{plan.maxStaff}
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-x-4 gap-y-2 text-xs">
+                  {FEATURE_META.map((feat) => {
+                    const on = features[feat.key];
+                    return (
+                      <div
+                        key={feat.key}
+                        className={`flex items-center gap-1.5 min-w-0 ${
+                          on
+                            ? feat.key === 'showAds'
+                              ? 'text-carrot font-medium'
+                              : 'text-ink font-medium'
+                            : 'text-muted opacity-65'
+                        }`}
+                      >
+                        {on ? (
+                          <CheckCircle2
+                            className={`w-3.5 h-3.5 shrink-0 ${
+                              feat.key === 'showAds'
+                                ? 'text-carrot'
+                                : 'text-forest dark:text-kiwi'
+                            }`}
+                            aria-hidden="true"
+                          />
+                        ) : (
+                          <Lock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                        )}
+                        <span className="truncate">{feat.label}</span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
+            )}
 
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
               <section className="lg:col-span-8 bg-card border border-hairline rounded-[6px] p-4 md:p-6 space-y-4">
@@ -875,17 +1214,16 @@ export const AdminPage: React.FC = () => {
                     <div className="text-xs text-muted truncate">
                       {o.items.map((i) => `${i.qty}x ${i.nameEn}`).join(', ')}
                     </div>
-                    <div className="inline-flex items-center gap-2 text-xs">
-                      <span
-                        className={`w-2 h-2 rounded-full ${
-                          o.status === 'cancelled'
-                            ? 'bg-tomato'
-                            : o.status === 'ready' || o.status === 'completed'
-                            ? 'bg-kiwi'
-                            : 'bg-forest'
-                        }`}
-                      />
-                      <span className="capitalize">{o.status}</span>
+                    <div
+                      className={`text-xs font-medium capitalize ${
+                        o.status === 'cancelled'
+                          ? 'text-tomato'
+                          : o.status === 'ready' || o.status === 'completed'
+                          ? 'text-forest dark:text-kiwi'
+                          : 'text-ink'
+                      }`}
+                    >
+                      {o.status}
                     </div>
                   </div>
                 ))}
@@ -910,16 +1248,15 @@ export const AdminPage: React.FC = () => {
                           {o.items.map((i) => `${i.qty}x ${i.nameEn}`).join(', ')}
                         </td>
                         <td className="py-2 pe-4 text-xs">
-                          <span className="inline-flex items-center gap-2">
-                            <span
-                              className={`w-2 h-2 rounded-full ${
-                                o.status === 'cancelled'
-                                  ? 'bg-tomato'
-                                  : o.status === 'ready' || o.status === 'completed'
-                                  ? 'bg-kiwi'
-                                  : 'bg-forest'
-                              }`}
-                            />
+                          <span
+                            className={`font-medium capitalize ${
+                              o.status === 'cancelled'
+                                ? 'text-tomato'
+                                : o.status === 'ready' || o.status === 'completed'
+                                ? 'text-forest dark:text-kiwi'
+                                : 'text-ink'
+                            }`}
+                          >
                             {o.status}
                           </span>
                         </td>
@@ -1000,10 +1337,11 @@ export const AdminPage: React.FC = () => {
                   <div className="flex items-start justify-between gap-2">
                     <div>
                       <div className="font-semibold text-ink tabular-nums">
-                        #{o.orderNumber} · {o.tableLabel}
+                        #{o.orderNumber} · {o.tableLabel} {o.orderType && o.orderType !== 'dine_in' ? `(${o.orderType})` : ''}
                       </div>
                       <div className="text-xs text-muted capitalize">
                         {o.status} · {o.paymentStatus} ({o.paymentMethod})
+                        {o.refundStatus && o.refundStatus !== 'none' ? ` · Refunded ${formatRs(o.refundAmount || 0)}` : ''}
                       </div>
                     </div>
                     <div className="font-semibold tabular-nums text-ink shrink-0">
@@ -1013,8 +1351,31 @@ export const AdminPage: React.FC = () => {
                   <p className="text-xs text-muted">
                     {o.items.map((i) => `${i.qty}x ${i.nameEn}`).join(', ')}
                   </p>
-                  {o.status !== 'cancelled' && o.status !== 'completed' && (
-                    <div className="pt-2 border-t border-dashed border-hairline flex justify-end no-print">
+                  <div className="pt-2 border-t border-dashed border-hairline flex flex-wrap justify-end gap-2 no-print">
+                    {o.customerPhone && (
+                      <a
+                        href={`https://wa.me/${o.customerPhone.replace(/[^0-9]/g, '').replace(/^0/, '92')}?text=${encodeURIComponent(`Your order #${o.orderNumber} (${formatRs(o.total)}) is ${o.status}.`)}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="btn-secondary px-3 text-xs"
+                      >
+                        WhatsApp
+                      </a>
+                    )}
+                    {o.status === 'completed' && o.paymentStatus === 'paid' && (!o.refundStatus || o.refundStatus === 'none') && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setRefundTarget(o);
+                          setRefundAmount(String(o.total));
+                          setRefundReason('');
+                        }}
+                        className="btn-secondary text-xs text-tomato border-tomato/50"
+                      >
+                        Refund
+                      </button>
+                    )}
+                    {o.status !== 'cancelled' && o.status !== 'completed' && (
                       <button
                         type="button"
                         onClick={() => setCancelTarget(o)}
@@ -1022,8 +1383,8 @@ export const AdminPage: React.FC = () => {
                       >
                         Cancel Order
                       </button>
-                    </div>
-                  )}
+                    )}
+                  </div>
                 </div>
               ))}
             </section>
@@ -1034,7 +1395,7 @@ export const AdminPage: React.FC = () => {
                 <thead className="border-b border-hairline text-xs text-muted">
                   <tr>
                     <th className="py-2 pe-4">Order</th>
-                    <th className="py-2 pe-4">Table</th>
+                    <th className="py-2 pe-4">Table / Type</th>
                     <th className="py-2 pe-4">Items</th>
                     <th className="py-2 pe-4">Status</th>
                     <th className="py-2 pe-4">Payment</th>
@@ -1046,18 +1407,37 @@ export const AdminPage: React.FC = () => {
                   {rangedOrders.map((o) => (
                     <tr key={o.id} className="h-12">
                       <td className="py-2 pe-4 font-medium tabular-nums">#{o.orderNumber}</td>
-                      <td className="py-2 pe-4">{o.tableLabel}</td>
+                      <td className="py-2 pe-4 text-xs">
+                        {o.tableLabel}
+                        {o.orderType && o.orderType !== 'dine_in' ? ` · ${o.orderType}` : ''}
+                      </td>
                       <td className="py-2 pe-4 text-xs text-muted max-w-[240px] truncate">
                         {o.items.map((i) => `${i.qty}x ${i.nameEn}`).join(', ')}
                       </td>
-                      <td className="py-2 pe-4 text-xs">{o.status}</td>
+                      <td className="py-2 pe-4 text-xs capitalize">
+                        {o.status}
+                        {o.refundStatus && o.refundStatus !== 'none' ? ` · refunded` : ''}
+                      </td>
                       <td className="py-2 pe-4 text-xs capitalize">
                         {o.paymentStatus} ({o.paymentMethod})
                       </td>
                       <td className="py-2 pe-4 text-end tabular-nums font-medium">
                         {formatRs(o.total)}
                       </td>
-                      <td className="py-2 text-end no-print">
+                      <td className="py-2 text-end no-print whitespace-nowrap space-x-2">
+                        {o.status === 'completed' && o.paymentStatus === 'paid' && (!o.refundStatus || o.refundStatus === 'none') && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setRefundTarget(o);
+                              setRefundAmount(String(o.total));
+                              setRefundReason('');
+                            }}
+                            className="btn-ghost text-xs text-tomato"
+                          >
+                            Refund
+                          </button>
+                        )}
                         {o.status !== 'cancelled' && o.status !== 'completed' && (
                           <button
                             type="button"
@@ -1117,9 +1497,9 @@ export const AdminPage: React.FC = () => {
                   type="button"
                   onClick={() =>
                     restaurant &&
-                    void bulkUpdatePrices(restaurant.id, menuItems, Number(bulkPercent) || 0, profile).then(
-                      () => flash(`Updated all prices by ${bulkPercent}%.`)
-                    )
+                    void bulkUpdatePrices(restaurant.id, menuItems, Number(bulkPercent) || 0, profile)
+                      .then(() => flash(`Updated all prices by ${bulkPercent}%.`))
+                      .catch((err) => setErrorMsg(err instanceof Error ? err.message : 'Unable to update prices.'))
                   }
                   className="btn-secondary text-xs hover:border-carrot shrink-0"
                 >
@@ -1179,7 +1559,11 @@ export const AdminPage: React.FC = () => {
                       </span>
                       <button
                         type="button"
-                        onClick={() => void deleteCategory(c.id)}
+                        onClick={() =>
+                          void deleteCategory(c.id).catch((err) =>
+                            setErrorMsg(err instanceof Error ? err.message : 'Unable to delete category.')
+                          )
+                        }
                         aria-label={`Delete ${c.nameEn}`}
                         className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center text-muted hover:text-tomato btn-press"
                       >
@@ -1203,18 +1587,28 @@ export const AdminPage: React.FC = () => {
                     className="bg-card border border-hairline rounded-[6px] p-4 space-y-3"
                   >
                     <div className="flex items-start justify-between gap-3">
-                      <div className="min-w-0">
-                        <div className="font-medium text-ink truncate">{item.nameEn}</div>
-                        {item.nameUr && (
-                          <div className="text-xs text-muted font-urdu" dir="rtl">
-                            {item.nameUr}
-                          </div>
+                      <div className="flex items-start gap-3 min-w-0">
+                        {item.imageUrl && (
+                          <SafeImage
+                            src={item.imageUrl}
+                            alt={item.nameEn}
+                            hideOnError
+                            className="w-12 h-12 rounded-[6px] object-cover border border-hairline shrink-0 bg-cream"
+                          />
                         )}
-                        {item.descriptionEn && (
-                          <div className="text-xs text-muted line-clamp-2 mt-1">
-                            {item.descriptionEn}
-                          </div>
-                        )}
+                        <div className="min-w-0">
+                          <div className="font-medium text-ink truncate">{item.nameEn}</div>
+                          {item.nameUr && (
+                            <div className="text-xs text-muted font-urdu" dir="rtl">
+                              {item.nameUr}
+                            </div>
+                          )}
+                          {item.descriptionEn && (
+                            <div className="text-xs text-muted line-clamp-2 mt-1">
+                              {item.descriptionEn}
+                            </div>
+                          )}
+                        </div>
                       </div>
                       <div className="font-semibold tabular-nums text-ink shrink-0">
                         {formatRs(item.price)}
@@ -1223,7 +1617,11 @@ export const AdminPage: React.FC = () => {
                     <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-dashed border-hairline">
                       <button
                         type="button"
-                        onClick={() => void toggleMenuItemAvailability(item.id, !item.available)}
+                        onClick={() =>
+                          void toggleMenuItemAvailability(item.id, !item.available).catch((err) =>
+                            setErrorMsg(err instanceof Error ? err.message : 'Unable to update availability.')
+                          )
+                        }
                         className={`min-h-[44px] px-3 py-1.5 rounded-[6px] text-xs font-medium transition-colors duration-200 btn-press ${
                           item.available ? 'bg-kiwi text-forest' : 'bg-tomato text-white'
                         }`}
@@ -1240,7 +1638,11 @@ export const AdminPage: React.FC = () => {
                         </button>
                         <button
                           type="button"
-                          onClick={() => void deleteMenuItem(item.id)}
+                          onClick={() =>
+                            void deleteMenuItem(item.id).catch((err) =>
+                              setErrorMsg(err instanceof Error ? err.message : 'Unable to delete menu item.')
+                            )
+                          }
                           aria-label={`Delete ${item.nameEn}`}
                           className="min-h-[44px] min-w-[44px] border border-hairline rounded-[6px] text-muted hover:text-tomato inline-flex items-center justify-center btn-press"
                         >
@@ -1275,9 +1677,21 @@ export const AdminPage: React.FC = () => {
                         className="h-12"
                       >
                         <td className="py-2 pe-4">
-                          <div className="font-medium text-ink">{item.nameEn}</div>
-                          <div className="text-xs text-muted truncate max-w-xs">
-                            {item.descriptionEn}
+                          <div className="flex items-center gap-3">
+                            {item.imageUrl && (
+                              <SafeImage
+                                src={item.imageUrl}
+                                alt={item.nameEn}
+                                hideOnError
+                                className="w-10 h-10 rounded-[6px] object-cover border border-hairline shrink-0 bg-cream"
+                              />
+                            )}
+                            <div className="min-w-0">
+                              <div className="font-medium text-ink">{item.nameEn}</div>
+                              <div className="text-xs text-muted truncate max-w-xs">
+                                {item.descriptionEn}
+                              </div>
+                            </div>
                           </div>
                         </td>
                         <td className="py-2 pe-4 text-xs text-muted">{item.nameUr}</td>
@@ -1287,7 +1701,11 @@ export const AdminPage: React.FC = () => {
                         <td className="py-2 pe-4">
                           <button
                             type="button"
-                            onClick={() => void toggleMenuItemAvailability(item.id, !item.available)}
+                            onClick={() =>
+                              void toggleMenuItemAvailability(item.id, !item.available).catch((err) =>
+                                setErrorMsg(err instanceof Error ? err.message : 'Unable to update availability.')
+                              )
+                            }
                             className={`min-h-[44px] px-3 py-1 rounded-[6px] text-xs font-medium transition-colors duration-200 btn-press ${
                               item.available
                                 ? 'bg-kiwi text-forest'
@@ -1308,7 +1726,11 @@ export const AdminPage: React.FC = () => {
                             </button>
                             <button
                               type="button"
-                              onClick={() => void deleteMenuItem(item.id)}
+                              onClick={() =>
+                                void deleteMenuItem(item.id).catch((err) =>
+                                  setErrorMsg(err instanceof Error ? err.message : 'Unable to delete menu item.')
+                                )
+                              }
                               aria-label={`Delete ${item.nameEn}`}
                               className="min-h-[44px] min-w-[44px] text-muted hover:text-tomato inline-flex items-center justify-center btn-press"
                             >
@@ -1422,19 +1844,18 @@ export const AdminPage: React.FC = () => {
                   className="input-field"
                 />
               </label>
-              <label className="space-y-1 sm:col-span-2">
-                <span className="block text-xs font-medium text-muted">Photo URL (optional)</span>
-                <input
-                  type="url"
-                  placeholder="https://..."
+              <div className="sm:col-span-2">
+                <ImageUploadField
+                  label="Dish photo (optional)"
+                  preset="dish"
                   value={itemDraft.imageUrl || ''}
-                  onChange={(e) => {
-                    setItemDraft((p) => ({ ...p, imageUrl: e.target.value }));
+                  hint="Upload a photo from your phone or computer (auto-optimized), or paste an image link."
+                  onChange={(nextUrl) => {
+                    setItemDraft((p) => ({ ...p, imageUrl: nextUrl }));
                     setItemFormDirty(true);
                   }}
-                  className="input-field"
                 />
-              </label>
+              </div>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
@@ -1604,7 +2025,11 @@ export const AdminPage: React.FC = () => {
                         </button>
                         <button
                           type="button"
-                          onClick={() => void deleteTable(table.id)}
+                          onClick={() =>
+                            void deleteTable(table.id).catch((err) =>
+                              setErrorMsg(err instanceof Error ? err.message : 'Unable to remove table.')
+                            )
+                          }
                           className="btn-ghost text-xs text-tomato hover:underline"
                         >
                           Remove
@@ -1694,10 +2119,14 @@ export const AdminPage: React.FC = () => {
                   <button
                     type="button"
                     onClick={() =>
-                      void deleteTable(detailTable.id).then(() => {
-                        flash(`Table ${detailTable.label} removed.`);
-                        navigate('/admin/tables');
-                      })
+                      void deleteTable(detailTable.id)
+                        .then(() => {
+                          flash(`Table ${detailTable.label} removed.`);
+                          navigate('/admin/tables');
+                        })
+                        .catch((err) =>
+                          setErrorMsg(err instanceof Error ? err.message : 'Unable to remove table.')
+                        )
                     }
                     className="btn-ghost text-xs border-tomato text-tomato"
                   >
@@ -1797,9 +2226,11 @@ export const AdminPage: React.FC = () => {
                       <button
                         type="button"
                         onClick={() =>
-                          void triggerStaffPasswordReset(member.email).then(() =>
-                            flash(`Password reset email sent to ${member.email}.`)
-                          )
+                          void triggerStaffPasswordReset(member.email)
+                            .then(() => flash(`Password reset email sent to ${member.email}.`))
+                            .catch((err) =>
+                              setErrorMsg(err instanceof Error ? err.message : 'Unable to send password reset email.')
+                            )
                         }
                         className="btn-secondary text-xs"
                       >
@@ -1810,7 +2241,9 @@ export const AdminPage: React.FC = () => {
                         <button
                           type="button"
                           onClick={() =>
-                            void updateStaffMember(member, { active: !member.active }, profile)
+                            void updateStaffMember(member, { active: !member.active }, profile).catch((err) =>
+                              setErrorMsg(err instanceof Error ? err.message : 'Unable to update staff status.')
+                            )
                           }
                           className={`min-h-[44px] px-3 rounded-[6px] text-xs font-medium transition-colors duration-200 btn-press ${
                             member.active
@@ -1829,129 +2262,249 @@ export const AdminPage: React.FC = () => {
           </div>
         )}
 
-        {/* 6. INVENTORY */}
-        {section === 'inventory' && (
-          <div className="space-y-6">
-            <section className="grid grid-cols-1 sm:grid-cols-3 gap-4 items-stretch">
-              <div className="bg-card border border-hairline rounded-[6px] p-4 flex flex-col justify-between">
-                <div className="text-xs text-muted">Total dishes</div>
-                <div className="font-display text-2xl font-semibold text-ink tabular-nums mt-1">
-                  <CountUpNumber value={menuItems.length} />
-                </div>
-              </div>
-              <div className="bg-card border border-hairline rounded-[6px] p-4 flex flex-col justify-between">
-                <div className="text-xs text-muted">In stock</div>
-                <div className="font-display text-2xl font-semibold text-forest dark:text-kiwi tabular-nums mt-1">
-                  <CountUpNumber value={menuItems.filter((m) => m.available).length} />
-                </div>
-              </div>
-              <div className="bg-card border border-hairline rounded-[6px] p-4 flex flex-col justify-between">
-                <div className="text-xs text-muted">Out of stock (86)</div>
-                <div className="font-display text-2xl font-semibold text-tomato tabular-nums mt-1">
-                  <CountUpNumber value={menuItems.filter((m) => !m.available).length} />
-                </div>
-              </div>
+        {/* 6. INVENTORY (Raw Stock + Dish 86 Quick Controls) */}
+        {section === 'inventory' && restaurant && profile && (
+          hasFeatureConfig && !features.hasInventory ? (
+            <section className="max-w-lg mx-auto bg-card border border-hairline rounded-[6px] p-8 text-center space-y-3">
+              <Lock className="w-8 h-8 text-muted mx-auto" />
+              <h2 className="font-display text-lg font-semibold text-ink">
+                Inventory & Recipes Disabled
+              </h2>
+              <p className="text-xs text-muted">
+                This module is disabled on your current plan ({plan?.name || 'current tier'}) or by the platform Super Admin. Contact your Super Admin to enable Inventory & Recipes.
+              </p>
+              <button
+                type="button"
+                onClick={() => navigate('/admin/dashboard')}
+                className="btn-primary text-xs"
+              >
+                Back to Dashboard
+              </button>
             </section>
-
-            <div className="bg-card border border-hairline rounded-[6px] p-4 flex flex-wrap items-center justify-between gap-3">
-              <div className="flex flex-wrap items-center gap-2">
-                {(
-                  [
-                    ['all', 'All items'],
-                    ['available', 'In stock'],
-                    ['out', 'Out of stock'],
-                  ] as const
-                ).map(([k, label]) => (
-                  <button
-                    key={k}
-                    type="button"
-                    onClick={() => setInvFilter(k)}
-                    className={`text-xs ${
-                      invFilter === k ? 'btn-primary' : 'btn-secondary'
-                    }`}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2 flex-1 sm:flex-initial">
-                <select
-                  aria-label="Filter inventory category"
-                  value={invCatFilter}
-                  onChange={(e) => setInvCatFilter(e.target.value)}
-                  className="input-field sm:w-auto text-xs"
-                >
-                  <option value="all">All categories</option>
-                  {categories.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.nameEn}
-                    </option>
-                  ))}
-                </select>
-                <input
-                  type="search"
-                  placeholder="Search dish..."
-                  value={invSearch}
-                  onChange={(e) => setInvSearch(e.target.value)}
-                  className="input-field sm:w-52"
-                />
-              </div>
+          ) : (
+            <div className="space-y-6">
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setInvMode('raw')}
+                className={`text-xs ${invMode === 'raw' ? 'btn-primary' : 'btn-secondary'}`}
+              >
+                Raw Ingredients, Recipes & Suppliers
+              </button>
+              <button
+                type="button"
+                onClick={() => setInvMode('dishes')}
+                className={`text-xs ${invMode === 'dishes' ? 'btn-primary' : 'btn-secondary'}`}
+              >
+                Dish 86 Quick Availability ({menuItems.filter((m) => !m.available).length} out)
+              </button>
             </div>
 
-            <section className="bg-card border border-hairline rounded-[6px] divide-y divide-hairline">
-              {inventoryItems.length === 0 ? (
-                <div className="p-8 text-center text-sm text-muted">
-                  No menu items match this stock filter.
-                </div>
-              ) : (
-                inventoryItems.map((item) => (
-                  <div
-                    key={item.id}
-                    className="p-4 flex items-center justify-between gap-4"
-                  >
-                    <div className="min-w-0">
-                      <div className="font-medium text-ink truncate">{item.nameEn}</div>
-                      <div className="text-xs text-muted tabular-nums">
-                        {categoryNameMap.get(item.categoryId) || 'Menu'} · {formatRs(item.price)}
-                      </div>
+            {invMode === 'raw' ? (
+              <Suspense fallback={<ContentSkeleton />}>
+                <LazyInventoryModule
+                  restaurantId={restaurant.id}
+                  actor={profile}
+                  menuItems={menuItems}
+                  ingredients={ingredients}
+                  suppliers={suppliers}
+                  purchases={purchases}
+                  recipes={recipes}
+                  stockMovements={stockMovements}
+                  onFlash={flash}
+                  onError={(msg) => setErrorMsg(msg)}
+                />
+              </Suspense>
+            ) : (
+              <div className="space-y-6">
+                <section className="grid grid-cols-1 sm:grid-cols-3 gap-4 items-stretch">
+                  <div className="bg-card border border-hairline rounded-[6px] p-4 flex flex-col justify-between">
+                    <div className="text-xs text-muted">Total dishes</div>
+                    <div className="font-display text-2xl font-semibold text-ink tabular-nums mt-1">
+                      <CountUpNumber value={menuItems.length} />
                     </div>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        void toggleMenuItemAvailability(item.id, !item.available).then(() =>
-                          flash(
-                            `${item.nameEn} marked ${!item.available ? 'in stock' : 'out of stock'}.`
-                          )
-                        )
-                      }
-                      className={`min-h-[44px] px-4 py-2 rounded-[6px] text-xs font-semibold inline-flex items-center gap-2 shrink-0 transition-colors duration-200 btn-press ${
-                        item.available
-                          ? 'bg-kiwi text-forest'
-                          : 'bg-tomato text-white'
-                      }`}
-                    >
-                      {item.available ? (
-                        <>
-                          <CheckCircle2 className="w-4 h-4" />
-                          In stock
-                        </>
-                      ) : (
-                        <>
-                          <PackageX className="w-4 h-4" />
-                          Out (Tap to restore)
-                        </>
-                      )}
-                    </button>
                   </div>
-                ))
-              )}
-            </section>
-          </div>
+                  <div className="bg-card border border-hairline rounded-[6px] p-4 flex flex-col justify-between">
+                    <div className="text-xs text-muted">In stock</div>
+                    <div className="font-display text-2xl font-semibold text-forest dark:text-kiwi tabular-nums mt-1">
+                      <CountUpNumber value={menuItems.filter((m) => m.available).length} />
+                    </div>
+                  </div>
+                  <div className="bg-card border border-hairline rounded-[6px] p-4 flex flex-col justify-between">
+                    <div className="text-xs text-muted">Out of stock (86)</div>
+                    <div className="font-display text-2xl font-semibold text-tomato tabular-nums mt-1">
+                      <CountUpNumber value={menuItems.filter((m) => !m.available).length} />
+                    </div>
+                  </div>
+                </section>
+
+                <div className="bg-card border border-hairline rounded-[6px] p-4 flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex flex-wrap items-center gap-2">
+                    {(
+                      [
+                        ['all', 'All items'],
+                        ['available', 'In stock'],
+                        ['out', 'Out of stock'],
+                      ] as const
+                    ).map(([k, label]) => (
+                      <button
+                        key={k}
+                        type="button"
+                        onClick={() => setInvFilter(k)}
+                        className={`text-xs ${invFilter === k ? 'btn-primary' : 'btn-secondary'}`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 flex-1 sm:flex-initial">
+                    <select
+                      aria-label="Filter inventory category"
+                      value={invCatFilter}
+                      onChange={(e) => setInvCatFilter(e.target.value)}
+                      className="input-field sm:w-auto text-xs"
+                    >
+                      <option value="all">All categories</option>
+                      {categories.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.nameEn}
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      type="search"
+                      placeholder="Search dish..."
+                      value={invSearch}
+                      onChange={(e) => setInvSearch(e.target.value)}
+                      className="input-field sm:w-52"
+                    />
+                  </div>
+                </div>
+
+                <section className="bg-card border border-hairline rounded-[6px] divide-y divide-hairline">
+                  {inventoryItems.length === 0 ? (
+                    <div className="p-8 text-center text-sm text-muted">
+                      No menu items match this stock filter.
+                    </div>
+                  ) : (
+                    inventoryItems.map((item) => (
+                      <div key={item.id} className="p-4 flex items-center justify-between gap-4">
+                        <div className="min-w-0">
+                          <div className="font-medium text-ink truncate">{item.nameEn}</div>
+                          <div className="text-xs text-muted tabular-nums">
+                            {categoryNameMap.get(item.categoryId) || 'Menu'} · {formatRs(item.price)}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void toggleMenuItemAvailability(item.id, !item.available)
+                              .then(() =>
+                                flash(
+                                  `${item.nameEn} marked ${!item.available ? 'in stock' : 'out of stock'}.`
+                                )
+                              )
+                              .catch((err) =>
+                                setErrorMsg(err instanceof Error ? err.message : 'Unable to update stock status.')
+                              )
+                          }
+                          className={`min-h-[44px] px-4 py-2 rounded-[6px] text-xs font-semibold inline-flex items-center gap-2 shrink-0 transition-colors duration-200 btn-press ${
+                            item.available ? 'bg-kiwi text-forest' : 'bg-tomato text-white'
+                          }`}
+                        >
+                          {item.available ? (
+                            <>
+                              <CheckCircle2 className="w-4 h-4" />
+                              In stock
+                            </>
+                          ) : (
+                            <>
+                              <PackageX className="w-4 h-4" />
+                              Out (Tap to restore)
+                            </>
+                          )}
+                        </button>
+                      </div>
+                    ))
+                  )}
+                </section>
+              </div>
+            )}
+            </div>
+          )
         )}
+
+        {/* 6b. OPERATIONS SECTIONS (Delivery, Reservations, Expenses, Shifts, Loyalty) */}
+        {(section === 'delivery' ||
+          section === 'reservations' ||
+          section === 'expenses' ||
+          section === 'shifts' ||
+          section === 'loyalty') &&
+          restaurant &&
+          profile && (
+            hasFeatureConfig &&
+            ((section === 'delivery' && !features.hasDelivery) ||
+              (section === 'reservations' && !features.hasReservations) ||
+              (section === 'loyalty' && !features.hasLoyalty)) ? (
+              <section className="max-w-lg mx-auto bg-card border border-hairline rounded-[6px] p-8 text-center space-y-3">
+                <Lock className="w-8 h-8 text-muted mx-auto" />
+                <h2 className="font-display text-lg font-semibold text-ink capitalize">
+                  {section} Module Disabled
+                </h2>
+                <p className="text-xs text-muted">
+                  This feature is not active on your current plan ({plan?.name || 'current tier'}) or has been disabled by the Super Admin.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => navigate('/admin/dashboard')}
+                  className="btn-primary text-xs"
+                >
+                  Back to Dashboard
+                </button>
+              </section>
+            ) : (
+              <Suspense fallback={<ContentSkeleton />}>
+                <LazyOperationsModules
+                  section={section}
+                  restaurant={restaurant}
+                  actor={profile}
+                  tables={tables}
+                  orders={orders}
+                  staff={staff}
+                  riders={riders}
+                  reservations={reservations}
+                  expenses={expenses}
+                  shifts={shifts}
+                  cashDrawers={cashDrawers}
+                  loyaltyAccounts={loyaltyAccounts}
+                  onFlash={flash}
+                  onError={(msg) => setErrorMsg(msg)}
+                />
+              </Suspense>
+            )
+          )}
 
         {/* 7. REPORTS */}
         {section === 'reports' && (
+          hasFeatureConfig && !features.hasReports ? (
+            <section className="max-w-lg mx-auto bg-card border border-hairline rounded-[6px] p-8 text-center space-y-3">
+              <Lock className="w-8 h-8 text-muted mx-auto" />
+              <h2 className="font-display text-lg font-semibold text-ink">
+                Reports & P&amp;L Disabled
+              </h2>
+              <p className="text-xs text-muted">
+                Analytics, P&amp;L ledgers, and CSV exports are disabled on your current plan ({plan?.name || 'current tier'}) or by the Super Admin.
+              </p>
+              <button
+                type="button"
+                onClick={() => navigate('/admin/dashboard')}
+                className="btn-primary text-xs"
+              >
+                Back to Dashboard
+              </button>
+            </section>
+          ) : (
           <div className="space-y-6">
             <div className="bg-card border border-hairline rounded-[6px] p-4 space-y-3 no-print">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -2038,6 +2591,36 @@ export const AdminPage: React.FC = () => {
               </div>
             </section>
 
+            {/* P&L Summary */}
+            <section className="bg-card border border-hairline rounded-[6px] p-4 md:p-6 space-y-3 print-sheet">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-dashed border-hairline pb-2">
+                <h2 className="font-display text-lg font-semibold text-ink">
+                  Profit & Loss Summary (P&L)
+                </h2>
+                <span className={`font-display text-lg font-semibold tabular-nums ${pnlSummary.netProfit >= 0 ? 'text-forest dark:text-kiwi' : 'text-tomato'}`}>
+                  Net: {formatRs(pnlSummary.netProfit)}
+                </span>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs tabular-nums">
+                <div className="border border-hairline bg-cream rounded-[6px] p-3">
+                  <div className="text-muted">Gross Sales ({reportRange})</div>
+                  <div className="font-semibold text-ink mt-1">{formatRs(pnlSummary.grossSales)}</div>
+                </div>
+                <div className="border border-hairline bg-cream rounded-[6px] p-3">
+                  <div className="text-muted">Refunds Issued ({reportRange})</div>
+                  <div className="font-semibold text-tomato mt-1">-{formatRs(pnlSummary.totalRefunds)}</div>
+                </div>
+                <div className="border border-hairline bg-cream rounded-[6px] p-3">
+                  <div className="text-muted">Stock Purchases ({reportRange})</div>
+                  <div className="font-semibold text-tomato mt-1">-{formatRs(pnlSummary.totalPurchases)}</div>
+                </div>
+                <div className="border border-hairline bg-cream rounded-[6px] p-3">
+                  <div className="text-muted">Operating Expenses ({reportRange})</div>
+                  <div className="font-semibold text-tomato mt-1">-{formatRs(pnlSummary.totalOpExpenses)}</div>
+                </div>
+              </div>
+            </section>
+
             {/* Chart */}
             <section className="bg-card border border-hairline rounded-[6px] p-4 md:p-6 space-y-4">
               <div className="flex items-center justify-between gap-2">
@@ -2062,6 +2645,23 @@ export const AdminPage: React.FC = () => {
               </Suspense>
             </section>
 
+            {/* Refunds History */}
+            {refunds.length > 0 && (
+              <section className="bg-card border border-hairline rounded-[6px] p-4 space-y-2 no-print">
+                <h2 className="font-display text-base font-semibold text-ink">Refunds Log</h2>
+                <ul className="divide-y divide-hairline text-xs">
+                  {refunds.slice(0, 12).map((rf) => (
+                    <li key={rf.id} className="py-2 flex items-center justify-between gap-3 tabular-nums">
+                      <span>
+                        <strong>Order #{rf.orderNumber}</strong> ({rf.type}) — {rf.reason} · by {rf.actorName}
+                      </span>
+                      <span className="font-semibold text-tomato shrink-0">-{formatRs(rf.amount)}</span>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
+
             {/* Audit Log */}
             {auditLogs.length > 0 && (
               <section className="bg-card border border-hairline rounded-[6px] p-4 space-y-2 no-print">
@@ -2084,6 +2684,7 @@ export const AdminPage: React.FC = () => {
               </section>
             )}
           </div>
+          )
         )}
 
         {/* 8. SETTINGS & RATINGS */}
@@ -2119,19 +2720,18 @@ export const AdminPage: React.FC = () => {
                     className="input-field"
                   />
                 </label>
-                <label className="space-y-1 sm:col-span-2">
-                  <span className="block text-xs font-medium text-muted">Logo URL (optional)</span>
-                  <input
-                    type="url"
+                <div className="sm:col-span-2">
+                  <ImageUploadField
+                    label="Restaurant logo (optional)"
+                    preset="logo"
                     value={settingsDraft.logoUrl || ''}
-                    onChange={(e) => {
-                      setSettingsDraft((p) => ({ ...p, logoUrl: e.target.value }));
+                    hint="Appears on your QR menu, staff header, and printable QR table sheets."
+                    onChange={(nextUrl) => {
+                      setSettingsDraft((p) => ({ ...p, logoUrl: nextUrl }));
                       setSettingsDirty(true);
                     }}
-                    placeholder="https://..."
-                    className="input-field"
                   />
-                </label>
+                </div>
                 <label className="space-y-1">
                   <span className="block text-xs font-medium text-muted">Sales tax %</span>
                   <input
@@ -2254,31 +2854,89 @@ export const AdminPage: React.FC = () => {
               </div>
             </form>
 
-            <section className="lg:col-span-5 bg-card border border-hairline rounded-[6px] p-4 md:p-6 space-y-4">
-              <h2 className="font-display text-lg font-semibold text-ink">
-                Customer Ratings Inbox
-              </h2>
-              {ratedOrders.length === 0 ? (
-                <p className="text-xs text-muted">No customer ratings submitted yet.</p>
-              ) : (
-                <ul className="divide-y divide-hairline">
-                  {ratedOrders.map((o) => (
-                    <li key={o.id} className="py-3 space-y-1 text-xs">
-                      <div className="flex items-center justify-between">
-                        <span className="font-semibold text-ink tabular-nums">
-                          {o.tableLabel} · Order #{o.orderNumber}
-                        </span>
-                        <span className="inline-flex items-center gap-1 font-semibold text-forest dark:text-kiwi tabular-nums">
-                          <Star className="w-4 h-4" />
-                          {o.rating}/5
-                        </span>
-                      </div>
-                      {o.ratingComment && <p className="text-muted">{o.ratingComment}</p>}
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </section>
+            <div className="lg:col-span-5 space-y-6">
+              <form
+                onSubmit={handleSaveNotifications}
+                className="bg-card border border-hairline rounded-[6px] p-4 md:p-6 space-y-4"
+              >
+                <h2 className="font-display text-lg font-semibold text-ink">
+                  Notifications & WhatsApp Preferences
+                </h2>
+                <p className="text-xs text-muted">
+                  Staff can send manual WhatsApp updates via order links. Automated background SMS/WhatsApp webhook dispatch is marked <strong>BLOCKED</strong> on Starter Tier (requires Cloud Functions).
+                </p>
+                <label className="block space-y-1">
+                  <span className="block text-xs font-medium text-muted">WhatsApp Business Number</span>
+                  <input
+                    type="tel"
+                    placeholder="0300-1234567"
+                    value={notifDraft.whatsappBusinessNumber || ''}
+                    onChange={(e) =>
+                      setNotifDraft((p) => ({ ...p, whatsappBusinessNumber: e.target.value }))
+                    }
+                    className="input-field"
+                  />
+                </label>
+                <label className="block space-y-1">
+                  <span className="block text-xs font-medium text-muted">Webhook Endpoint (Future Blaze Tier)</span>
+                  <input
+                    type="url"
+                    placeholder="https://hooks.example.com/orders"
+                    value={notifDraft.webhookUrl || ''}
+                    onChange={(e) =>
+                      setNotifDraft((p) => ({ ...p, webhookUrl: e.target.value }))
+                    }
+                    className="input-field"
+                  />
+                </label>
+                <div className="space-y-1">
+                  <ToggleSwitch
+                    checked={notifDraft.notifyOnOrderReceived}
+                    onChange={(next) => setNotifDraft((p) => ({ ...p, notifyOnOrderReceived: next }))}
+                    label="Flag new orders for notification"
+                  />
+                  <ToggleSwitch
+                    checked={notifDraft.notifyOnOrderReady}
+                    onChange={(next) => setNotifDraft((p) => ({ ...p, notifyOnOrderReady: next }))}
+                    label="Prompt WhatsApp dispatch when Ready"
+                  />
+                  <ToggleSwitch
+                    checked={notifDraft.notifyOnReservation}
+                    onChange={(next) => setNotifDraft((p) => ({ ...p, notifyOnReservation: next }))}
+                    label="Log reservation reminder alerts"
+                  />
+                </div>
+                <button type="submit" disabled={submittingAction} className="btn-secondary w-full sm:w-auto text-xs">
+                  Save notification preferences
+                </button>
+              </form>
+
+              <section className="bg-card border border-hairline rounded-[6px] p-4 md:p-6 space-y-4">
+                <h2 className="font-display text-lg font-semibold text-ink">
+                  Customer Ratings Inbox
+                </h2>
+                {ratedOrders.length === 0 ? (
+                  <p className="text-xs text-muted">No customer ratings submitted yet.</p>
+                ) : (
+                  <ul className="divide-y divide-hairline">
+                    {ratedOrders.map((o) => (
+                      <li key={o.id} className="py-3 space-y-1 text-xs">
+                        <div className="flex items-center justify-between">
+                          <span className="font-semibold text-ink tabular-nums">
+                            {o.tableLabel} · Order #{o.orderNumber}
+                          </span>
+                          <span className="inline-flex items-center gap-1 font-semibold text-forest dark:text-kiwi tabular-nums">
+                            <Star className="w-4 h-4" />
+                            {o.rating}/5
+                          </span>
+                        </div>
+                        {o.ratingComment && <p className="text-muted">{o.ratingComment}</p>}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </section>
+            </div>
           </div>
         )}
       </div>
@@ -2321,24 +2979,90 @@ export const AdminPage: React.FC = () => {
               </button>
               <button
                 type="button"
-                disabled={!cancelReason.trim()}
-                onClick={() =>
+                disabled={!cancelReason.trim() || submittingAction}
+                onClick={() => {
+                  setSubmittingAction(true);
                   void cancelOrderWithAudit({
                     order: cancelTarget,
                     reason: cancelReason,
                     actor: profile,
-                  }).then(() => {
-                    setCancelTarget(null);
-                    setCancelReason('');
-                    flash('Order cancelled and logged.');
                   })
-                }
+                    .then(() => {
+                      setCancelTarget(null);
+                      setCancelReason('');
+                      flash('Order cancelled and logged.');
+                    })
+                    .catch((err) =>
+                      setErrorMsg(err instanceof Error ? err.message : 'Unable to cancel order.')
+                    )
+                    .finally(() => setSubmittingAction(false));
+                }}
                 className="min-h-[44px] px-4 bg-tomato text-white rounded-[6px] text-xs font-semibold disabled:opacity-50 btn-press w-full sm:w-auto"
               >
                 Confirm cancel
               </button>
             </div>
           </div>
+        )}
+      </BottomSheetModal>
+
+      {/* Refund Order Modal */}
+      <BottomSheetModal
+        open={Boolean(refundTarget && profile)}
+        onClose={() => setRefundTarget(null)}
+        ariaLabel={refundTarget ? `Refund Order #${refundTarget.orderNumber}` : 'Refund Order'}
+        maxWidthClass="sm:max-w-md"
+      >
+        {refundTarget && profile && (
+          <form
+            onSubmit={handleRefundSubmit}
+            className="p-4 md:p-6 space-y-4"
+            style={{ paddingBottom: 'max(1.25rem, env(safe-area-inset-bottom))' }}
+          >
+            <h3 className="font-display text-lg font-semibold text-tomato">
+              Refund Order #{refundTarget.orderNumber} (Max {formatRs(refundTarget.total)})
+            </h3>
+            <label className="space-y-1 block">
+              <span className="block text-xs font-medium text-muted">Refund Amount (Rs)</span>
+              <input
+                type="number"
+                required
+                min={1}
+                max={refundTarget.total}
+                value={refundAmount}
+                onChange={(e) => setRefundAmount(e.target.value)}
+                className="input-field tabular-nums"
+              />
+            </label>
+            <label className="space-y-1 block">
+              <span className="block text-xs font-medium text-muted">Refund Reason</span>
+              <input
+                type="text"
+                required
+                minLength={2}
+                placeholder="e.g. Wrong dish delivered / guest dissatisfaction"
+                value={refundReason}
+                onChange={(e) => setRefundReason(e.target.value)}
+                className="input-field"
+              />
+            </label>
+            <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setRefundTarget(null)}
+                className="btn-secondary w-full sm:w-auto text-xs"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={submittingAction || !refundReason.trim()}
+                className="min-h-[44px] px-4 bg-tomato text-white rounded-[6px] text-xs font-semibold disabled:opacity-50 btn-press w-full sm:w-auto"
+              >
+                {submittingAction ? 'Processing...' : 'Confirm refund'}
+              </button>
+            </div>
+          </form>
         )}
       </BottomSheetModal>
     </StaffShell>

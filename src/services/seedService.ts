@@ -18,13 +18,41 @@ import type { Category, MenuItem, Plan } from '../types/models';
 export { DEMO_RESTAURANT_ID };
 export const DEMO_RESTAURANT_SLUG = mockRestaurant.slug;
 
+export const FREE_PLAN_TEMPLATE: Plan = {
+  id: 'plan_free',
+  name: 'Free (Ad-Supported)',
+  priceMonthly: 0,
+  priceYearly: 0,
+  gracePeriodDays: 30,
+  features: [
+    'Rs 0/month — Supported by sponsor brand ads',
+    'Digital QR Menu (English + Urdu) & live order tracking',
+    'Up to 5 dining tables & 2 staff accounts',
+    '300 orders per month',
+  ],
+  maxTables: 5,
+  maxStaff: 2,
+  maxOrdersPerMonth: 300,
+  hasKitchenDisplay: false,
+  hasWaiterDashboard: false,
+  hasReports: false,
+  hasInventory: false,
+  hasDelivery: false,
+  hasReservations: false,
+  hasLoyalty: false,
+  showAds: true,
+};
+
 export const DEMO_PLANS: Plan[] = [
+  FREE_PLAN_TEMPLATE,
   {
     id: 'plan_basic',
     name: 'Basic',
     priceMonthly: 4999,
+    priceYearly: 49990,
+    gracePeriodDays: 7,
     features: [
-      'Digital QR Menu (English + Urdu)',
+      'Ad-free QR Menu (English + Urdu)',
       'Customer table ordering & live status',
       'Up to 10 tables & 3 staff accounts',
       '1,500 orders per month',
@@ -35,16 +63,23 @@ export const DEMO_PLANS: Plan[] = [
     hasKitchenDisplay: false,
     hasWaiterDashboard: false,
     hasReports: false,
+    hasInventory: false,
+    hasDelivery: false,
+    hasReservations: false,
+    hasLoyalty: false,
+    showAds: false,
   },
   {
     id: 'plan_pro',
     name: 'Pro',
     priceMonthly: 9999,
+    priceYearly: 99990,
+    gracePeriodDays: 7,
     features: [
-      'Unlimited orders, tables & staff',
+      'Ad-free · Unlimited orders, tables & staff',
       'Realtime Kitchen Display (KDS)',
-      'Waiter floor & billing console',
-      '7/30-day analytics & CSV/PDF reports',
+      'Waiter floor, POS, Delivery & Reservations',
+      'Recipe inventory, Loyalty, P&L & CSV/PDF reports',
     ],
     maxTables: 100,
     maxStaff: 50,
@@ -52,6 +87,11 @@ export const DEMO_PLANS: Plan[] = [
     hasKitchenDisplay: true,
     hasWaiterDashboard: true,
     hasReports: true,
+    hasInventory: true,
+    hasDelivery: true,
+    hasReservations: true,
+    hasLoyalty: true,
+    showAds: false,
   },
 ];
 
@@ -366,6 +406,9 @@ async function runSeedDemoDatabase(): Promise<{ seeded: boolean; message: string
   }
 
   // 2. Four demo restaurants
+  const nowSeedMs = Date.now();
+  const thirtyDaysMs = 30 * 86400000;
+  const sevenDaysMs = 7 * 86400000;
   const demoRestaurants = [
     {
       id: DEMO_RESTAURANT_ID,
@@ -387,6 +430,10 @@ async function runSeedDemoDatabase(): Promise<{ seeded: boolean; message: string
       allowWaiterDiscount: true,
       planId: 'plan_pro',
       status: 'active',
+      billingCycle: 'monthly',
+      subscriptionStatus: 'active',
+      subscriptionExpiresAtMs: nowSeedMs + thirtyDaysMs,
+      graceUntilMs: nowSeedMs + thirtyDaysMs + sevenDaysMs,
       ownerUid: uid,
       ratingAvg: 4.8,
       ratingCount: 428,
@@ -412,6 +459,10 @@ async function runSeedDemoDatabase(): Promise<{ seeded: boolean; message: string
       allowWaiterDiscount: true,
       planId: 'plan_pro',
       status: 'active',
+      billingCycle: 'monthly',
+      subscriptionStatus: 'active',
+      subscriptionExpiresAtMs: nowSeedMs + thirtyDaysMs,
+      graceUntilMs: nowSeedMs + thirtyDaysMs + sevenDaysMs,
       ownerUid: uid,
       ratingAvg: 4.7,
       ratingCount: 215,
@@ -437,6 +488,10 @@ async function runSeedDemoDatabase(): Promise<{ seeded: boolean; message: string
       allowWaiterDiscount: false,
       planId: 'plan_basic',
       status: 'active',
+      billingCycle: 'monthly',
+      subscriptionStatus: 'trialing',
+      subscriptionExpiresAtMs: nowSeedMs + 14 * 86400000,
+      graceUntilMs: nowSeedMs + 21 * 86400000,
       ownerUid: uid,
       ratingAvg: 4.6,
       ratingCount: 164,
@@ -462,6 +517,10 @@ async function runSeedDemoDatabase(): Promise<{ seeded: boolean; message: string
       allowWaiterDiscount: true,
       planId: 'plan_pro',
       status: 'paused',
+      billingCycle: 'monthly',
+      subscriptionStatus: 'grace',
+      subscriptionExpiresAtMs: nowSeedMs - 2 * 86400000,
+      graceUntilMs: nowSeedMs + 5 * 86400000,
       ownerUid: uid,
       ratingAvg: 4.9,
       ratingCount: 92,
@@ -813,7 +872,27 @@ async function runSeedDemoDatabase(): Promise<{ seeded: boolean; message: string
     });
   }
 
-  return { seeded: true, message: 'Demo restaurants, menu, tables, plans, and sample orders seeded.' };
+  // 7. Starter Sponsor Brand Ad for Free Plan (only created if absent)
+  const sampleAdRef = doc(db, 'brandAds', 'ad_sample_beverage');
+  const existingSampleAd = await getDoc(sampleAdRef);
+  if (!existingSampleAd.exists()) {
+    await setDoc(sampleAdRef, {
+      brandName: 'Pakola Ice Cream Soda',
+      title: 'Chill with Pakola Ice Cream Soda',
+      tagline: 'Order a chilled bottle with your meal — Ask your waiter!',
+      ctaLabel: 'Explore Pakola',
+      targetUrl: 'https://pakola.com.pk',
+      imageUrl: '',
+      placement: 'both',
+      monthlyRateRs: 15000,
+      active: true,
+      impressions: 0,
+      clicks: 0,
+      createdAt: serverTimestamp(),
+    });
+  }
+
+  return { seeded: true, message: 'Demo restaurants, menu, tables, plans, sample orders, and sponsor ad seeded.' };
 }
 
 export async function isDatabaseSeeded(): Promise<boolean> {

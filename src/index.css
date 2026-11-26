@@ -61,6 +61,7 @@
 
   h1, h2, h3, h4, .font-display {
     font-family: var(--font-display);
+    text-wrap: balance;
   }
 
   [dir="rtl"] h1,
@@ -91,142 +92,174 @@
   }
 }
 
-/* Shared Responsive Layout Containers */
-.container-staff {
-  width: 100%;
-  max-width: 1200px;
-  margin-left: auto;
-  margin-right: auto;
-  padding-left: 16px;
-  padding-right: 16px;
-}
+@layer components {
+  /* Shared Responsive Layout Containers */
+  .container-staff {
+    width: 100%;
+    max-width: 1200px;
+    margin-left: auto;
+    margin-right: auto;
+    padding-left: 16px;
+    padding-right: 16px;
+  }
 
-.container-customer {
-  width: 100%;
-  max-width: 480px;
-  margin-left: auto;
-  margin-right: auto;
-  padding-left: 16px;
-  padding-right: 16px;
-}
-
-@media (min-width: 768px) {
-  .container-staff,
   .container-customer {
-    padding-left: 24px;
-    padding-right: 24px;
+    width: 100%;
+    max-width: 480px;
+    margin-left: auto;
+    margin-right: auto;
+    padding-left: 16px;
+    padding-right: 16px;
   }
-}
 
-@media (min-width: 1024px) {
-  .container-staff,
-  .container-customer {
-    padding-left: 32px;
-    padding-right: 32px;
+  @media (min-width: 768px) {
+    .container-staff,
+    .container-customer {
+      padding-left: 24px;
+      padding-right: 24px;
+    }
   }
-}
 
-/* Standardized Button Variants (3 consistent variants) */
-.btn-primary,
-.btn-secondary,
-.btn-ghost {
-  min-height: 44px;
-  border-radius: 6px;
-  font-size: 0.875rem;
-  font-weight: 500;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.5rem;
-  cursor: pointer;
-  transition: transform 150ms cubic-bezier(0.16, 1, 0.3, 1),
-    background-color 150ms ease,
-    border-color 150ms ease,
-    color 150ms ease,
-    opacity 150ms ease;
-}
-
-.btn-primary {
-  padding: 0.5rem 1rem;
-  background-color: rgb(var(--forest));
-  color: #ffffff;
-  border: 1px solid rgb(var(--forest));
-}
-
-.btn-primary:hover:not(:disabled) {
-  opacity: 0.94;
-}
-
-.btn-secondary {
-  padding: 0.5rem 1rem;
-  background-color: rgb(var(--card));
-  color: rgb(var(--ink));
-  border: 1px solid rgb(var(--hairline));
-}
-
-.btn-secondary:hover:not(:disabled) {
-  border-color: rgb(var(--forest));
-}
-
-.btn-ghost {
-  padding: 0.5rem 0.75rem;
-  background-color: transparent;
-  color: rgb(var(--ink));
-  border: 1px solid transparent;
-}
-
-.btn-ghost:hover:not(:disabled) {
-  border-color: rgb(var(--hairline));
-  background-color: rgb(var(--cream));
-}
-
-.btn-primary:active:not(:disabled),
-.btn-secondary:active:not(:disabled),
-.btn-ghost:active:not(:disabled),
-.btn-press:active:not(:disabled) {
-  transform: scale(0.97);
-}
-
-.btn-press {
-  transition: transform 150ms cubic-bezier(0.16, 1, 0.3, 1),
-    background-color 150ms ease,
-    border-color 150ms ease,
-    color 150ms ease,
-    opacity 150ms ease;
-}
-
-.btn-primary:disabled,
-.btn-secondary:disabled,
-.btn-ghost:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-/* Shared Form Input */
-.input-field {
-  width: 100%;
-  min-height: 44px;
-  padding: 0.5rem 0.75rem;
-  background-color: rgb(var(--cream));
-  border: 1px solid rgb(var(--hairline));
-  border-radius: 6px;
-  font-size: 0.875rem;
-  color: rgb(var(--ink));
-  transition: border-color 150ms ease;
-}
-
-.input-field:focus {
-  outline: none;
-  border-color: rgb(var(--forest));
-}
-
-/* Subtle Card Lift on Desktop Hover */
-@media (min-width: 768px) {
-  .card-lift {
-    transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1), border-color 180ms ease;
+  @media (min-width: 1024px) {
+    .container-staff,
+    .container-customer {
+      padding-left: 32px;
+      padding-right: 32px;
+    }
   }
-  .card-lift:hover {
-    transform: translateY(-2px);
+
+  /* Standardized Button Variants (3 consistent variants) */
+  .btn-primary,
+  .btn-secondary,
+  .btn-ghost {
+    min-height: 44px;
+    border-radius: 6px;
+    font-size: 0.875rem;
+    font-weight: 500;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    cursor: pointer;
+    transition: transform 150ms cubic-bezier(0.16, 1, 0.3, 1),
+      background-color 150ms ease,
+      border-color 150ms ease,
+      color 150ms ease,
+      opacity 150ms ease;
+  }
+
+  .btn-primary:focus-visible,
+  .btn-secondary:focus-visible,
+  .btn-ghost:focus-visible {
+    outline: 2px solid rgb(var(--forest));
+    outline-offset: 2px;
+  }
+
+  .dark .btn-primary:focus-visible,
+  .dark .btn-secondary:focus-visible,
+  .dark .btn-ghost:focus-visible {
+    outline-color: rgb(var(--sunshine));
+  }
+
+  .btn-primary {
+    padding: 0.5rem 1rem;
+    background-color: rgb(var(--forest));
+    color: #ffffff;
+    border: 1px solid rgb(var(--forest));
+  }
+
+  .btn-primary:hover:not(:disabled) {
+    opacity: 0.94;
+  }
+
+  .btn-secondary {
+    padding: 0.5rem 1rem;
+    background-color: rgb(var(--card));
+    color: rgb(var(--ink));
+    border: 1px solid rgb(var(--hairline));
+  }
+
+  .btn-secondary:hover:not(:disabled) {
+    border-color: rgb(var(--forest));
+  }
+
+  .dark .btn-secondary:hover:not(:disabled) {
+    border-color: rgb(var(--kiwi));
+  }
+
+  .btn-ghost {
+    padding: 0.5rem 0.75rem;
+    background-color: transparent;
+    color: rgb(var(--ink));
+    border: 1px solid transparent;
+  }
+
+  .btn-ghost:hover:not(:disabled) {
+    border-color: rgb(var(--hairline));
+    background-color: rgb(var(--cream));
+  }
+
+  .btn-primary:active:not(:disabled),
+  .btn-secondary:active:not(:disabled),
+  .btn-ghost:active:not(:disabled),
+  .btn-press:active:not(:disabled) {
+    transform: scale(0.97);
+  }
+
+  .btn-press {
+    transition: transform 150ms cubic-bezier(0.16, 1, 0.3, 1),
+      background-color 150ms ease,
+      border-color 150ms ease,
+      color 150ms ease,
+      opacity 150ms ease;
+  }
+
+  .btn-primary:disabled,
+  .btn-secondary:disabled,
+  .btn-ghost:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+
+  /* Shared Form Input */
+  .input-field {
+    width: 100%;
+    min-height: 44px;
+    padding: 0.5rem 0.75rem;
+    background-color: rgb(var(--cream));
+    border: 1px solid rgb(var(--hairline));
+    border-radius: 6px;
+    font-size: 0.875rem;
+    color: rgb(var(--ink));
+    transition: border-color 150ms ease;
+  }
+
+  .input-field:focus {
+    outline: none;
+    border-color: rgb(var(--forest));
+  }
+
+  .dark .input-field:focus {
+    border-color: rgb(var(--kiwi));
+  }
+
+  .input-field:focus-visible {
+    outline: 2px solid rgb(var(--forest));
+    outline-offset: 1px;
+  }
+
+  .dark .input-field:focus-visible {
+    outline-color: rgb(var(--sunshine));
+  }
+
+  /* Subtle Card Lift on Desktop Hover */
+  @media (min-width: 768px) {
+    .card-lift {
+      transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1), border-color 180ms ease;
+    }
+    .card-lift:hover {
+      transform: translateY(-2px);
+    }
   }
 }
 
