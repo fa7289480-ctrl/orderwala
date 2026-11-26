@@ -5,8 +5,8 @@ import { PublicShell, usePublicLanguage } from '../components/layout/PublicShell
 import { PUBLIC_ROUTES } from '../lib/routes';
 
 const CONTACT_EMAIL = 'fazianali793@gmail.com';
-const WHATSAPP_NUMBER_DISPLAY = '+92 300 0000000';
-const WHATSAPP_URL = 'https://wa.me/923000000000?text=Assalam-o-Alaikum%2C%20I%20would%20like%20to%20learn%20about%20OrderWala%20for%20my%20restaurant.';
+const WHATSAPP_NUMBER_DISPLAY = '+92 334 9851756';
+const WHATSAPP_URL = 'https://wa.me/923349851756?text=Assalam-o-Alaikum%2C%20I%20would%20like%20to%20learn%20about%20OrderWala%20for%20my%20restaurant.';
 
 export const ContactPage: React.FC = () => {
   const [lang, toggleLang] = usePublicLanguage();
@@ -61,9 +61,9 @@ export const ContactPage: React.FC = () => {
                 {WHATSAPP_NUMBER_DISPLAY}
               </h2>
               <p className="text-sm text-muted leading-relaxed">
-                {isUr
-                  ? 'فوری ڈیمو اور قیمت کی معلومات کے لیے واٹس ایپ پر پیغام بھیجیں (نمبر پلیس ہولڈر)۔'
-                  : 'Message us on WhatsApp for a quick branch walkthrough and QR menu setup (placeholder contact number).'}
+               {isUr
+  ? '\u0641\u0648\u0631\u06CC \u0688\u06CC\u0645\u0648 \u0627\u0648\u0631 \u0642\u06CC\u0645\u062A \u06A9\u06CC \u0645\u0639\u0644\u0648\u0645\u0627\u062A \u06A9\u06D2 \u0644\u06CC\u06D2 \u0648\u0627\u0679\u0633 \u0627\u06CC\u067E \u067E\u0631 \u067E\u06CC\u063A\u0627\u0645 \u0628\u06BE\u06CC\u062C\u06CC\u06BA\u06D4'
+  : 'Message us on WhatsApp for a quick branch walkthrough and QR menu setup.'}
               </p>
             </div>
             <a
