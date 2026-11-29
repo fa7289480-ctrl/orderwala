@@ -49,8 +49,8 @@ describe('Firestore Security Rules Contract', () => {
     }
   });
 
-  it('enforces order arithmetic, 20-item validation cap, and immutable financial fields', () => {
-    expect(rulesText).toContain('items.size() <= 20');
+  it('enforces order arithmetic, 9-item validation cap, and immutable financial fields', () => {
+    expect(rulesText).toContain('items.size() <= 9');
     expect(rulesText).toContain('data.total == data.subtotal + data.tax + data.serviceCharge - data.discount');
     expect(rulesText).toContain('incoming().items == existing().items');
     expect(rulesText).toContain('incoming().subtotal == existing().subtotal');
