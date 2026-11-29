@@ -23,7 +23,7 @@ import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { useUnsavedChanges } from '../context/UnsavedChangesContext';
 import { resolveRestaurantFeatures } from '../lib/features';
-import { restaurant as mockRestaurant } from '../lib/mock';
+
 import { computeCappedLoyaltyRedemption, formatRs } from '../lib/pricing';
 import {
   applyOrderDiscount,
@@ -1442,7 +1442,7 @@ export const WaiterPage: React.FC<WaiterPageProps> = ({ mode = 'waiter' }) => {
             </div>
 
             <ReceiptCard
-              title={restaurant?.name || mockRestaurant.name}
+              title={restaurant?.name || name}
               subtitle={billTargetLabel}
               items={combinedBillItems}
               subtotal={billSummary.subtotal}
