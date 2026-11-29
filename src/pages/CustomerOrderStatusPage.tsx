@@ -12,7 +12,7 @@ import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import { resolveRestaurantFeatures } from '../lib/features';
 import { t } from '../lib/i18n';
-import { restaurant as mockRestaurant, STORAGE_KEYS } from '../lib/mock';
+import { STORAGE_KEYS } from '../lib/mock';
 import { formatRs } from '../lib/pricing';
 import { normalizeTableCode } from '../lib/qrUrl';
 import {
@@ -255,7 +255,7 @@ export const CustomerOrderStatusPage: React.FC = () => {
             </Link>
             <BrandLogo
               compact
-              title={restaurant?.name || mockRestaurant.name}
+              title={restaurant?.name || name}
               tagline={`${t(lang, 'tableLabel')} ${order.tableLabel}`}
               logoUrl={restaurant?.logoUrl}
             />
