@@ -92,6 +92,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           );
         }
         handleFirestoreError(err, OperationType.GET, `users/${user.uid}`);
+        setProfile(null);
+        return null;
       }
 
       if (snap.exists()) {
@@ -205,8 +207,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     const promise = (async (): Promise<User | null> => {
       try {
-        if (typeof auth.authStateReady === 'function') {
-          await auth.authStateReady();
+        if (typeof requireAuth().authStateReady === 'function') {
+          await requireAuth().authStateReady();
         }
         if (requireAuth().currentUser) return requireAuth().currentUser;
         const cred = await signInAnonymously(requireAuth());
