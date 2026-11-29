@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { motion, useReducedMotion } from 'motion/react';
-import { ArrowRight, KeyRound, Lock, Mail, Moon, ShieldCheck, Sun } from 'lucide-react';
+import { ArrowRight, Lock, Mail, Moon, ShieldCheck, Sun } from 'lucide-react';
 import { BrandLogo } from '../components/shared/BrandLogo';
 import { EASE_OUT } from '../components/shared/MotionPrimitives';
 import { OfflineBanner } from '../components/shared/OfflineBanner';
@@ -107,7 +107,7 @@ export const LoginPage: React.FC = () => {
             >
               Home
             </Link>
-            <button
+<button
               type="button"
               onClick={toggleDark}
               aria-label={dark ? 'Switch to light mode' : 'Switch to dark mode'}
@@ -124,7 +124,9 @@ export const LoginPage: React.FC = () => {
           initial={reduced ? false : { opacity: 0, y: 8 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: reduced ? 0 : 0.22, ease: EASE_OUT }}
-          className="lg:col-span-12 max-w-[480px] mx-auto w-full bg-card border border-hairline rounded-[6px] p-6 md:p-8 space-y-6"
+          className={`${
+            'lg:col-span-12 max-w-[480px] mx-auto w-full'
+          } bg-card border border-hairline rounded-[6px] p-6 md:p-8 space-y-6`}
         >
           <div className="space-y-2 text-center sm:text-start">
             <h1 className="font-display text-2xl sm:text-3xl font-semibold text-ink">
@@ -175,7 +177,7 @@ export const LoginPage: React.FC = () => {
                   <code className="font-mono text-ink">users/{unassignedUid}</code> provisioned by an Owner or Platform Admin.
                 </p>
               )}
-            </div>
+</div>
           )}
 
           {info && (
@@ -265,7 +267,8 @@ export const LoginPage: React.FC = () => {
             </p>
           </div>
         </motion.section>
-      </main>
+
+              </main>
       <div className="mt-auto border-t border-hairline bg-card/50">
         <div className="container-staff py-3 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-muted">
           <div className="flex items-center gap-4">

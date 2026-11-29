@@ -20,9 +20,9 @@ import {
 } from 'firebase/firestore';
 import { sendPasswordResetEmail } from 'firebase/auth';
 import {
-  auth,
+  requireAuth,
   createStaffAuthAccount,
-  db,
+  requireDb,
   isTransientFirestoreOfflineError,
 } from '../lib/firebase';
 import { formatFirebaseAuthError } from '../lib/authErrors';
@@ -94,7 +94,7 @@ export function subscribeRestaurantBySlug(
 ): Unsubscribe {
   const path = 'restaurants';
   const normalizedSlug = slug.trim().toLowerCase();
-  const q = query(collection(db, path), where('slug', '==', normalizedSlug), limit(1));
+  const q = query(collection(requireDb(), path), where('slug', '==', normalizedSlug), limit(1));
   return onSnapshot(
     q,
     (snap) => {
@@ -122,7 +122,7 @@ export function subscribeRestaurantById(
 ): Unsubscribe {
   const path = `restaurants/${restaurantId}`;
   return onSnapshot(
-    doc(db, 'restaurants', restaurantId),
+    doc(requireDb(), 'restaurants', restaurantId),
     (snap) => {
       if (!snap.exists()) {
         cb(null);
@@ -140,7 +140,7 @@ export function subscribeRestaurantById(
 export function subscribeAllRestaurants(cb: (items: Restaurant[]) => void): Unsubscribe {
   const path = 'restaurants';
   return onSnapshot(
-    query(collection(db, path), orderBy('name', 'asc')),
+    query(collection(requireDb(), path), orderBy('name', 'asc')),
     (snap) => {
       cb(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Restaurant, 'id'>) })));
     },
@@ -154,7 +154,7 @@ export function subscribeCategories(
   onError?: (err: Error) => void
 ): Unsubscribe {
   const path = 'categories';
-  const q = query(collection(db, path), where('restaurantId', '==', restaurantId));
+  const q = query(collection(requireDb(), path), where('restaurantId', '==', restaurantId));
   return onSnapshot(
     q,
     (snap) => {
@@ -179,7 +179,7 @@ export function subscribeMenuItems(
   onError?: (err: Error) => void
 ): Unsubscribe {
   const path = 'menuItems';
-  const q = query(collection(db, path), where('restaurantId', '==', restaurantId));
+  const q = query(collection(requireDb(), path), where('restaurantId', '==', restaurantId));
   return onSnapshot(
     q,
     (snap) => {
@@ -203,7 +203,7 @@ export function subscribeTables(
   cb: (tables: DiningTable[]) => void
 ): Unsubscribe {
   const path = 'tables';
-  const q = query(collection(db, path), where('restaurantId', '==', restaurantId));
+  const q = query(collection(requireDb(), path), where('restaurantId', '==', restaurantId));
   return onSnapshot(
     q,
     (snap) => {
@@ -222,7 +222,7 @@ export function subscribeTableByLabel(
   onError?: (err: Error) => void
 ): Unsubscribe {
   const path = 'tables';
-  const q = query(collection(db, path), where('restaurantId', '==', restaurantId));
+  const q = query(collection(requireDb(), path), where('restaurantId', '==', restaurantId));
   return onSnapshot(
     q,
     (snap) => {
@@ -248,7 +248,7 @@ export async function resolveTableForOrder(
   label: string
 ): Promise<DiningTable | null> {
   const snap = await getDocs(
-    query(collection(db, 'tables'), where('restaurantId', '==', restaurantId))
+    query(collection(requireDb(), 'tables'), where('restaurantId', '==', restaurantId))
   );
   const tables = snap.docs.map((d) => ({
     id: d.id,
@@ -265,7 +265,7 @@ export function subscribeCustomerOrders(
 ): Unsubscribe {
   const path = 'orders';
   const q = query(
-    collection(db, path),
+    collection(requireDb(), path),
     where('restaurantId', '==', restaurantId),
     where('customerUid', '==', customerUid)
   );
@@ -294,7 +294,7 @@ export function subscribeOrderById(
 ): Unsubscribe {
   const path = `orders/${orderId}`;
   return onSnapshot(
-    doc(db, 'orders', orderId),
+    doc(requireDb(), 'orders', orderId),
     (snap) => {
       if (!snap.exists()) {
         cb(null);
@@ -318,7 +318,7 @@ export function subscribeRestaurantOrders(
   cb: (orders: Order[]) => void
 ): Unsubscribe {
   const path = 'orders';
-  const q = query(collection(db, path), where('restaurantId', '==', restaurantId));
+  const q = query(collection(requireDb(), path), where('restaurantId', '==', restaurantId));
   return onSnapshot(
     q,
     (snap) => {
@@ -335,7 +335,7 @@ export function subscribeServiceRequests(
   cb: (reqs: ServiceRequest[]) => void
 ): Unsubscribe {
   const path = 'serviceRequests';
-  const q = query(collection(db, path), where('restaurantId', '==', restaurantId));
+  const q = query(collection(requireDb(), path), where('restaurantId', '==', restaurantId));
   return onSnapshot(
     q,
     (snap) => {
@@ -357,7 +357,7 @@ export function subscribeCustomerServiceRequests(
 ): Unsubscribe {
   const path = 'serviceRequests';
   const q = query(
-    collection(db, path),
+    collection(requireDb(), path),
     where('restaurantId', '==', restaurantId),
     where('customerUid', '==', customerUid)
   );
@@ -380,7 +380,7 @@ export function subscribeStaffUsers(
   cb: (users: UserProfile[]) => void
 ): Unsubscribe {
   const path = 'users';
-  const q = query(collection(db, path), where('restaurantId', '==', restaurantId));
+  const q = query(collection(requireDb(), path), where('restaurantId', '==', restaurantId));
   return onSnapshot(
     q,
     (snap) => {
@@ -393,7 +393,7 @@ export function subscribeStaffUsers(
 export function subscribeAllUsers(cb: (users: UserProfile[]) => void): Unsubscribe {
   const path = 'users';
   return onSnapshot(
-    collection(db, path),
+    collection(requireDb(), path),
     (snap) => {
       cb(snap.docs.map((d) => d.data() as UserProfile));
     },
@@ -404,7 +404,7 @@ export function subscribeAllUsers(cb: (users: UserProfile[]) => void): Unsubscri
 export function subscribePlans(cb: (plans: Plan[]) => void): Unsubscribe {
   const path = 'plans';
   return onSnapshot(
-    collection(db, path),
+    collection(requireDb(), path),
     (snap) => {
       const list = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Plan, 'id'>) }));
       list.sort((a, b) => a.priceMonthly - b.priceMonthly);
@@ -416,7 +416,7 @@ export function subscribePlans(cb: (plans: Plan[]) => void): Unsubscribe {
 
 export async function fetchPublicPlans(): Promise<Plan[]> {
   try {
-    const snap = await getDocs(collection(db, 'plans'));
+    const snap = await getDocs(collection(requireDb(), 'plans'));
     const list = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Plan, 'id'>) }));
     list.sort((a, b) => a.priceMonthly - b.priceMonthly);
     return list;
@@ -428,7 +428,7 @@ export async function fetchPublicPlans(): Promise<Plan[]> {
 export function subscribePlanById(planId: string, cb: (plan: Plan | null) => void): Unsubscribe {
   const path = `plans/${planId}`;
   return onSnapshot(
-    doc(db, 'plans', planId),
+    doc(requireDb(), 'plans', planId),
     (snap) => {
       if (!snap.exists()) {
         cb(null);
@@ -446,8 +446,8 @@ export function subscribeSubscriptions(
 ): Unsubscribe {
   const path = 'subscriptions';
   const q = restaurantId
-    ? query(collection(db, path), where('restaurantId', '==', restaurantId))
-    : collection(db, path);
+    ? query(collection(requireDb(), path), where('restaurantId', '==', restaurantId))
+    : collection(requireDb(), path);
   return onSnapshot(
     q,
     (snap) => {
@@ -463,8 +463,8 @@ export function subscribeAuditLogs(
 ): Unsubscribe {
   const path = 'auditLog';
   const q = restaurantId
-    ? query(collection(db, path), where('restaurantId', '==', restaurantId))
-    : collection(db, path);
+    ? query(collection(requireDb(), path), where('restaurantId', '==', restaurantId))
+    : collection(requireDb(), path);
   return onSnapshot(
     q,
     (snap) => {
@@ -488,14 +488,14 @@ export async function writeAuditLog(entry: {
   actorName?: string;
   actorRole?: string;
 }): Promise<void> {
-  const uid = auth.currentUser?.uid;
+  const uid = requireAuth().currentUser?.uid;
   if (!uid) return;
-  const logRef = doc(collection(db, 'auditLog'));
+  const logRef = doc(collection(requireDb(), 'auditLog'));
   try {
     await setDoc(logRef, {
       restaurantId: entry.restaurantId.slice(0, 128),
       actorUid: uid,
-      actorName: (entry.actorName || auth.currentUser?.email || 'Staff').slice(0, 100),
+      actorName: (entry.actorName || requireAuth().currentUser?.email || 'Staff').slice(0, 100),
       actorRole: (entry.actorRole || 'staff').slice(0, 30),
       action: entry.action.slice(0, 100),
       target: entry.target.slice(0, 120),
@@ -528,7 +528,7 @@ export async function placeOrder(params: {
   idempotencyKey?: string;
   guests?: number;
 }): Promise<string> {
-  const uid = auth.currentUser?.uid;
+  const uid = requireAuth().currentUser?.uid;
   if (!uid) throw new Error('Authentication session is required to place an order.');
   if (params.items.length === 0) throw new Error('Cannot place an empty order.');
 
@@ -554,14 +554,14 @@ export async function placeOrder(params: {
   const monthKey = `m_${dateKey.slice(0, 7)}`;
   const counterId = sanitizeId(`${params.restaurantId}_${dateKey}`);
   const monthlyCounterId = sanitizeId(`${params.restaurantId}_${monthKey}`);
-  const counterRef = doc(db, 'counters', counterId);
-  const monthlyCounterRef = doc(db, 'counters', monthlyCounterId);
-  const restRef = doc(db, 'restaurants', params.restaurantId);
-  const tableRef = doc(db, 'tables', params.tableId);
-  const orderRef = doc(collection(db, 'orders'));
+  const counterRef = doc(requireDb(), 'counters', counterId);
+  const monthlyCounterRef = doc(requireDb(), 'counters', monthlyCounterId);
+  const restRef = doc(requireDb(), 'restaurants', params.restaurantId);
+  const tableRef = doc(requireDb(), 'tables', params.tableId);
+  const orderRef = doc(collection(requireDb(), 'orders'));
 
   try {
-    await runTransaction(db, async (tx) => {
+    await runTransaction(requireDb(), async (tx) => {
       // 1. Perform ALL reads before any writes
       const restSnap = await tx.get(restRef);
       if (!restSnap.exists()) throw new Error('Restaurant not found.');
@@ -579,7 +579,7 @@ export async function placeOrder(params: {
         throw new Error('QR ordering is temporarily disabled.');
       }
 
-      const planRef = doc(db, 'plans', rest.planId);
+      const planRef = doc(requireDb(), 'plans', rest.planId);
       const [planSnap, tableSnap, counterSnap, monthlySnap] = await Promise.all([
         tx.get(planRef),
         tx.get(tableRef),
@@ -589,7 +589,7 @@ export async function placeOrder(params: {
 
       const slicedItems = params.items.slice(0, 20);
       const menuSnaps = await Promise.all(
-        slicedItems.map((item) => tx.get(doc(db, 'menuItems', item.menuItemId)))
+        slicedItems.map((item) => tx.get(doc(requireDb(), 'menuItems', item.menuItemId)))
       );
 
       if (resolvedOrderType === 'dine_in') {
@@ -737,9 +737,9 @@ export async function createServiceRequest(params: {
   sessionId: string;
   type: ServiceRequestType;
 }): Promise<void> {
-  const uid = auth.currentUser?.uid;
+  const uid = requireAuth().currentUser?.uid;
   if (!uid) throw new Error('Customer session not ready.');
-  const reqRef = doc(collection(db, 'serviceRequests'));
+  const reqRef = doc(collection(requireDb(), 'serviceRequests'));
   try {
     await setDoc(reqRef, {
       restaurantId: params.restaurantId,
@@ -753,7 +753,7 @@ export async function createServiceRequest(params: {
     });
     if (params.type === 'request_bill') {
       try {
-        const tableRef = doc(db, 'tables', params.tableId);
+        const tableRef = doc(requireDb(), 'tables', params.tableId);
         const tableSnap = await getDoc(tableRef);
         if (tableSnap.exists()) {
           const tableData = tableSnap.data() as DiningTable;
@@ -780,7 +780,7 @@ export async function submitOrderRating(
 ): Promise<void> {
   const path = `orders/${orderId}`;
   try {
-    await updateDoc(doc(db, 'orders', orderId), {
+    await updateDoc(doc(requireDb(), 'orders', orderId), {
       rating: Math.max(1, Math.min(5, Math.round(rating))),
       ratingComment: ratingComment.trim().slice(0, 300),
       updatedAt: serverTimestamp(),
@@ -798,9 +798,9 @@ export async function advanceKitchenOrderStatus(
   orderId: string,
   targetStatus: 'preparing' | 'ready'
 ): Promise<void> {
-  const orderRef = doc(db, 'orders', orderId);
-  const uid = auth.currentUser?.uid || 'kitchen';
-  const actorName = auth.currentUser?.displayName || auth.currentUser?.email || 'Kitchen Staff';
+  const orderRef = doc(requireDb(), 'orders', orderId);
+  const uid = requireAuth().currentUser?.uid || 'kitchen';
+  const actorName = requireAuth().currentUser?.displayName || requireAuth().currentUser?.email || 'Kitchen Staff';
 
   try {
     // Pre-fetch candidate recipe docs outside transaction if transitioning to preparing
@@ -809,11 +809,11 @@ export async function advanceKitchenOrderStatus(
     const recipesSnap =
       targetStatus === 'preparing' && preOrder && !preOrder.inventoryDeducted
         ? await getDocs(
-            query(collection(db, 'recipes'), where('restaurantId', '==', preOrder.restaurantId))
+            query(collection(requireDb(), 'recipes'), where('restaurantId', '==', preOrder.restaurantId))
           )
         : null;
 
-    await runTransaction(db, async (tx) => {
+    await runTransaction(requireDb(), async (tx) => {
       const snap = await tx.get(orderRef);
       if (!snap.exists()) throw new Error('Order not found.');
       const current = snap.data() as Order;
@@ -847,7 +847,7 @@ export async function advanceKitchenOrderStatus(
       // Read ALL referenced ingredient documents BEFORE any tx.update/tx.set
       const ingEntries = [...deductions.entries()];
       const ingSnaps = await Promise.all(
-        ingEntries.map(([ingId]) => tx.get(doc(db, 'ingredients', ingId)))
+        ingEntries.map(([ingId]) => tx.get(doc(requireDb(), 'ingredients', ingId)))
       );
 
       // Perform ALL writes
@@ -861,12 +861,12 @@ export async function advanceKitchenOrderStatus(
         const nextStock = Math.max(0, Math.round((prevStock - needed) * 1000) / 1000);
         const actualDelta = Math.round((nextStock - prevStock) * 1000) / 1000;
 
-        tx.update(doc(db, 'ingredients', ingId), {
+        tx.update(doc(requireDb(), 'ingredients', ingId), {
           currentStock: nextStock,
           updatedAt: serverTimestamp(),
         });
 
-        const moveRef = doc(collection(db, 'stockMovements'));
+        const moveRef = doc(collection(requireDb(), 'stockMovements'));
         tx.set(moveRef, {
           restaurantId: current.restaurantId,
           ingredientId: ingId,
@@ -904,7 +904,7 @@ export async function toggleMenuItemAvailability(
 ): Promise<void> {
   const path = `menuItems/${menuItemId}`;
   try {
-    await updateDoc(doc(db, 'menuItems', menuItemId), { available });
+    await updateDoc(doc(requireDb(), 'menuItems', menuItemId), { available });
   } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, path);
   }
@@ -915,9 +915,9 @@ export async function toggleMenuItemAvailability(
 // -----------------------------------------------------------------------------
 
 export async function serveOrder(orderId: string): Promise<void> {
-  const orderRef = doc(db, 'orders', orderId);
+  const orderRef = doc(requireDb(), 'orders', orderId);
   try {
-    await runTransaction(db, async (tx) => {
+    await runTransaction(requireDb(), async (tx) => {
       const snap = await tx.get(orderRef);
       if (!snap.exists()) throw new Error('Order not found.');
       const current = snap.data() as Order;
@@ -938,7 +938,7 @@ export async function serveOrder(orderId: string): Promise<void> {
 export async function resolveServiceRequest(requestId: string): Promise<void> {
   const path = `serviceRequests/${requestId}`;
   try {
-    await updateDoc(doc(db, 'serviceRequests', requestId), {
+    await updateDoc(doc(requireDb(), 'serviceRequests', requestId), {
       status: 'done',
       resolvedAt: serverTimestamp(),
     });
@@ -953,14 +953,14 @@ export async function moveTableOrders(params: {
   toTable: DiningTable;
   sessionOrders: Order[];
 }): Promise<void> {
-  const fromRef = doc(db, 'tables', params.fromTable.id);
-  const toRef = doc(db, 'tables', params.toTable.id);
+  const fromRef = doc(requireDb(), 'tables', params.fromTable.id);
+  const toRef = doc(requireDb(), 'tables', params.toTable.id);
   try {
-    await runTransaction(db, async (tx) => {
+    await runTransaction(requireDb(), async (tx) => {
       const [fromSnap, toSnap, ...orderSnaps] = await Promise.all([
         tx.get(fromRef),
         tx.get(toRef),
-        ...params.sessionOrders.map((o) => tx.get(doc(db, 'orders', o.id))),
+        ...params.sessionOrders.map((o) => tx.get(doc(requireDb(), 'orders', o.id))),
       ]);
       if (!fromSnap.exists() || !toSnap.exists()) {
         throw new Error('Source or target table not found.');
@@ -1010,10 +1010,10 @@ export async function applyOrderDiscount(params: {
   discountRupees: number;
   reason: string;
 }): Promise<void> {
-  const orderRef = doc(db, 'orders', params.order.id);
-  const restRef = doc(db, 'restaurants', params.order.restaurantId);
+  const orderRef = doc(requireDb(), 'orders', params.order.id);
+  const restRef = doc(requireDb(), 'restaurants', params.order.restaurantId);
   try {
-    await runTransaction(db, async (tx) => {
+    await runTransaction(requireDb(), async (tx) => {
       const [orderSnap, restSnap] = await Promise.all([tx.get(orderRef), tx.get(restRef)]);
       if (!orderSnap.exists()) throw new Error('Order not found.');
       const current = orderSnap.data() as Order;
@@ -1046,13 +1046,13 @@ export async function closeTableAndPay(params: {
   pointsRedeemed?: number;
   openDrawerId?: string;
 }): Promise<void> {
-  const tableRef = doc(db, 'tables', params.table.id);
+  const tableRef = doc(requireDb(), 'tables', params.table.id);
   const loyaltyRef = params.loyaltyAccountId
-    ? doc(db, 'loyaltyAccounts', params.loyaltyAccountId)
+    ? doc(requireDb(), 'loyaltyAccounts', params.loyaltyAccountId)
     : null;
   const drawerRef =
     params.paymentMethod === 'cash' && params.openDrawerId
-      ? doc(db, 'cashDrawers', params.openDrawerId)
+      ? doc(requireDb(), 'cashDrawers', params.openDrawerId)
       : null;
 
   try {
@@ -1063,12 +1063,12 @@ export async function closeTableAndPay(params: {
       method: params.paymentMethod,
     });
 
-    await runTransaction(db, async (tx) => {
+    await runTransaction(requireDb(), async (tx) => {
       const [tableSnap, loyaltySnap, drawerSnap, ...orderSnaps] = await Promise.all([
         tx.get(tableRef),
         loyaltyRef ? tx.get(loyaltyRef) : Promise.resolve(null),
         drawerRef ? tx.get(drawerRef) : Promise.resolve(null),
-        ...params.ordersToClose.map((o) => tx.get(doc(db, 'orders', o.id))),
+        ...params.ordersToClose.map((o) => tx.get(doc(requireDb(), 'orders', o.id))),
       ]);
 
       let settledTotal = 0;
@@ -1146,7 +1146,7 @@ export async function closeTableAndPay(params: {
 export async function saveCategory(
   category: Omit<Category, 'id'> & { id?: string }
 ): Promise<void> {
-  const ref = category.id ? doc(db, 'categories', category.id) : doc(collection(db, 'categories'));
+  const ref = category.id ? doc(requireDb(), 'categories', category.id) : doc(collection(requireDb(), 'categories'));
   try {
     await setDoc(ref, {
       restaurantId: category.restaurantId,
@@ -1162,7 +1162,7 @@ export async function saveCategory(
 
 export async function deleteCategory(categoryId: string): Promise<void> {
   try {
-    await deleteDoc(doc(db, 'categories', categoryId));
+    await deleteDoc(doc(requireDb(), 'categories', categoryId));
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, `categories/${categoryId}`);
   }
@@ -1176,7 +1176,7 @@ export async function saveMenuItem(
   if (trimmedImage && !isValidImageUrlInput(trimmedImage)) {
     throw new Error('Dish photo must be an uploaded image or a valid http(s) URL.');
   }
-  const ref = item.id ? doc(db, 'menuItems', item.id) : doc(collection(db, 'menuItems'));
+  const ref = item.id ? doc(requireDb(), 'menuItems', item.id) : doc(collection(requireDb(), 'menuItems'));
   try {
     await setDoc(ref, {
       restaurantId: item.restaurantId,
@@ -1212,7 +1212,7 @@ export async function saveMenuItem(
 
 export async function deleteMenuItem(itemId: string): Promise<void> {
   try {
-    await deleteDoc(doc(db, 'menuItems', itemId));
+    await deleteDoc(doc(requireDb(), 'menuItems', itemId));
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, `menuItems/${itemId}`);
   }
@@ -1225,10 +1225,10 @@ export async function bulkUpdatePrices(
   actor?: UserProfile | null
 ): Promise<void> {
   try {
-    const batch = writeBatch(db);
+    const batch = writeBatch(requireDb());
     for (const item of items) {
       const nextPrice = Math.max(10, Math.round((item.price * (100 + percentDelta)) / 100));
-      batch.update(doc(db, 'menuItems', item.id), { price: nextPrice });
+      batch.update(doc(requireDb(), 'menuItems', item.id), { price: nextPrice });
     }
     await batch.commit();
     if (actor) {
@@ -1258,12 +1258,12 @@ export async function createTable(params: {
   const id = sanitizeId(`${params.restaurantId}_${safeLabel}`);
   try {
     if (!params.skipLimitCheck) {
-      const restSnap = await getDoc(doc(db, 'restaurants', params.restaurantId));
+      const restSnap = await getDoc(doc(requireDb(), 'restaurants', params.restaurantId));
       if (restSnap.exists()) {
         const rest = restSnap.data() as Restaurant;
         const [planSnap, existingTablesSnap] = await Promise.all([
-          getDoc(doc(db, 'plans', rest.planId)),
-          getDocs(query(collection(db, 'tables'), where('restaurantId', '==', params.restaurantId))),
+          getDoc(doc(requireDb(), 'plans', rest.planId)),
+          getDocs(query(collection(requireDb(), 'tables'), where('restaurantId', '==', params.restaurantId))),
         ]);
         if (planSnap.exists()) {
           const maxTables = (planSnap.data() as Plan).maxTables;
@@ -1273,7 +1273,7 @@ export async function createTable(params: {
         }
       }
     }
-    await setDoc(doc(db, 'tables', id), {
+    await setDoc(doc(requireDb(), 'tables', id), {
       restaurantId: params.restaurantId,
       label: safeLabel.slice(0, 20),
       seats: Math.max(1, Math.min(30, Math.round(params.seats))),
@@ -1290,7 +1290,7 @@ export async function createTable(params: {
 
 export async function deleteTable(tableId: string): Promise<void> {
   try {
-    await deleteDoc(doc(db, 'tables', tableId));
+    await deleteDoc(doc(requireDb(), 'tables', tableId));
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, `tables/${tableId}`);
   }
@@ -1305,12 +1305,12 @@ export async function inviteStaffAccount(params: {
   actor?: UserProfile | null;
 }): Promise<{ verificationSent: boolean }> {
   // Check plan staff quota before creating Firebase Auth account
-  const restSnap = await getDoc(doc(db, 'restaurants', params.restaurantId));
+  const restSnap = await getDoc(doc(requireDb(), 'restaurants', params.restaurantId));
   if (restSnap.exists()) {
     const rest = restSnap.data() as Restaurant;
     const [planSnap, existingStaffSnap] = await Promise.all([
-      getDoc(doc(db, 'plans', rest.planId)),
-      getDocs(query(collection(db, 'users'), where('restaurantId', '==', params.restaurantId))),
+      getDoc(doc(requireDb(), 'plans', rest.planId)),
+      getDocs(query(collection(requireDb(), 'users'), where('restaurantId', '==', params.restaurantId))),
     ]);
     if (planSnap.exists()) {
       const maxStaff = (planSnap.data() as Plan).maxStaff;
@@ -1337,7 +1337,7 @@ export async function inviteStaffAccount(params: {
       params.password,
       async (uid) => {
         createdUid = uid;
-        await setDoc(doc(db, 'users', uid), {
+        await setDoc(doc(requireDb(), 'users', uid), {
           uid,
           name: cleanName.slice(0, 100),
           email: cleanEmail.slice(0, 150),
@@ -1376,7 +1376,7 @@ export async function updateStaffMember(
 ): Promise<void> {
   const path = `users/${user.uid}`;
   try {
-    await updateDoc(doc(db, 'users', user.uid), {
+    await updateDoc(doc(requireDb(), 'users', user.uid), {
       ...updates,
       updatedAt: serverTimestamp(),
     });
@@ -1397,7 +1397,7 @@ export async function updateStaffMember(
 
 export async function triggerStaffPasswordReset(email: string): Promise<void> {
   try {
-    await sendPasswordResetEmail(auth, email.trim());
+    await sendPasswordResetEmail(requireAuth(), email.trim());
   } catch (err) {
     const authMsg = formatFirebaseAuthError(err, 'signin');
     if (authMsg) throw new Error(authMsg);
@@ -1412,7 +1412,7 @@ export async function cancelOrderWithAudit(params: {
 }): Promise<void> {
   const path = `orders/${params.order.id}`;
   try {
-    await updateDoc(doc(db, 'orders', params.order.id), {
+    await updateDoc(doc(requireDb(), 'orders', params.order.id), {
       status: 'cancelled',
       cancelledBy: `${params.actor.name} (${params.actor.role})`.slice(0, 100),
       cancelReason: params.reason.trim().slice(0, 200),
@@ -1464,7 +1464,7 @@ export async function updateRestaurantSettings(
     cleanUpdates.logoUrl = trimmedLogo.slice(0, MAX_IMAGE_STRING_LENGTH);
   }
   try {
-    await updateDoc(doc(db, 'restaurants', restaurantId), {
+    await updateDoc(doc(requireDb(), 'restaurants', restaurantId), {
       ...cleanUpdates,
       updatedAt: serverTimestamp(),
     });
@@ -1521,18 +1521,18 @@ export async function createRestaurantWithOwner(params: {
   }
 
   const existingSlugSnap = await getDocs(
-    query(collection(db, 'restaurants'), where('slug', '==', cleanSlug.slice(0, 80)), limit(1))
+    query(collection(requireDb(), 'restaurants'), where('slug', '==', cleanSlug.slice(0, 80)), limit(1))
   );
   if (!existingSlugSnap.empty) {
     throw new Error(`Branch slug "${cleanSlug}" is already in use. Choose a different slug.`);
   }
 
   const restId = sanitizeId(`rest_${cleanSlug}_${Date.now().toString(36)}`);
-  const restRef = doc(db, 'restaurants', restId);
+  const restRef = doc(requireDb(), 'restaurants', restId);
   const cycle: BillingCycle = params.billingCycle || 'monthly';
 
   try {
-    const planSnap = await getDoc(doc(db, 'plans', params.planId));
+    const planSnap = await getDoc(doc(requireDb(), 'plans', params.planId));
     const plan = planSnap.exists() ? (planSnap.data() as Plan) : null;
     const graceDays = plan?.gracePeriodDays ?? 7;
     const now = Date.now();
@@ -1579,7 +1579,7 @@ export async function createRestaurantWithOwner(params: {
           createdAt: serverTimestamp(),
         });
 
-        await setDoc(doc(db, 'users', ownerUid), {
+        await setDoc(doc(requireDb(), 'users', ownerUid), {
           uid: ownerUid,
           name: cleanOwnerName.slice(0, 100),
           email: cleanOwnerEmail.slice(0, 150),
@@ -1592,7 +1592,7 @@ export async function createRestaurantWithOwner(params: {
       }
     );
 
-    const subRef = doc(collection(db, 'subscriptions'));
+    const subRef = doc(collection(requireDb(), 'subscriptions'));
     await setDoc(subRef, {
       restaurantId: restId,
       restaurantName: cleanRestName.slice(0, 120),
@@ -1647,7 +1647,7 @@ export async function toggleRestaurantStatus(
 ): Promise<void> {
   const path = `restaurants/${restaurant.id}`;
   try {
-    await updateDoc(doc(db, 'restaurants', restaurant.id), {
+    await updateDoc(doc(requireDb(), 'restaurants', restaurant.id), {
       status: nextStatus,
       subscriptionStatus: nextStatus === 'suspended' ? 'suspended' : 'active',
       updatedAt: serverTimestamp(),
@@ -1673,7 +1673,7 @@ export async function updateRestaurantPlan(
 ): Promise<void> {
   const path = `restaurants/${restaurantId}`;
   try {
-    await updateDoc(doc(db, 'restaurants', restaurantId), {
+    await updateDoc(doc(requireDb(), 'restaurants', restaurantId), {
       planId,
       updatedAt: serverTimestamp(),
     });
@@ -1684,7 +1684,7 @@ export async function updateRestaurantPlan(
 
 export async function deleteRestaurant(restaurantId: string): Promise<void> {
   try {
-    await deleteDoc(doc(db, 'restaurants', restaurantId));
+    await deleteDoc(doc(requireDb(), 'restaurants', restaurantId));
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, `restaurants/${restaurantId}`);
   }
@@ -1694,7 +1694,7 @@ export async function savePlan(plan: Plan): Promise<void> {
   const safePlanId = sanitizeId(plan.id || `plan_${Date.now().toString(36)}`);
   const path = `plans/${safePlanId}`;
   try {
-    await setDoc(doc(db, 'plans', safePlanId), {
+    await setDoc(doc(requireDb(), 'plans', safePlanId), {
       name: plan.name.trim().slice(0, 60),
       priceMonthly: Math.max(0, Math.round(plan.priceMonthly)),
       priceYearly: Math.max(
@@ -1733,7 +1733,7 @@ export async function updateRestaurantFeatureOverrides(
     }
   }
   try {
-    await updateDoc(doc(db, 'restaurants', restaurant.id), {
+    await updateDoc(doc(requireDb(), 'restaurants', restaurant.id), {
       featureOverrides: cleanOverrides,
       updatedAt: serverTimestamp(),
     });
@@ -1758,7 +1758,7 @@ export async function markSubscriptionPaid(
 ): Promise<void> {
   const path = `subscriptions/${sub.id}`;
   try {
-    await updateDoc(doc(db, 'subscriptions', sub.id), {
+    await updateDoc(doc(requireDb(), 'subscriptions', sub.id), {
       status: 'paid',
       verifiedBy: actor?.name || 'Super Admin',
       paidAt: serverTimestamp(),
@@ -1776,8 +1776,8 @@ export async function renewRestaurantSubscription(params: {
   referenceNote: string;
   actor: UserProfile;
 }): Promise<void> {
-  const restRef = doc(db, 'restaurants', params.restaurant.id);
-  const subRef = doc(collection(db, 'subscriptions'));
+  const restRef = doc(requireDb(), 'restaurants', params.restaurant.id);
+  const subRef = doc(collection(requireDb(), 'subscriptions'));
   const amount =
     params.billingCycle === 'yearly'
       ? params.plan.priceYearly ?? params.plan.priceMonthly * 10
@@ -1790,7 +1790,7 @@ export async function renewRestaurantSubscription(params: {
   const nextGraceMs = nextExpiryMs + graceDays * 86400000;
 
   try {
-    await runTransaction(db, async (tx) => {
+    await runTransaction(requireDb(), async (tx) => {
       tx.update(restRef, {
         planId: params.plan.id,
         billingCycle: params.billingCycle,
@@ -1860,7 +1860,7 @@ export async function autoPauseOverdueRestaurants(
 export function subscribeBrandAds(cb: (ads: BrandAd[]) => void): Unsubscribe {
   const path = 'brandAds';
   return onSnapshot(
-    collection(db, path),
+    collection(requireDb(), path),
     (snap) => {
       const list = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<BrandAd, 'id'>) }));
       list.sort((a, b) => timestampToMillis(b.createdAt) - timestampToMillis(a.createdAt));
@@ -1875,7 +1875,7 @@ export function subscribeBrandAds(cb: (ads: BrandAd[]) => void): Unsubscribe {
 
 export function subscribeActiveBrandAds(cb: (ads: BrandAd[]) => void): Unsubscribe {
   const path = 'brandAds';
-  const q = query(collection(db, path), where('active', '==', true));
+  const q = query(collection(requireDb(), path), where('active', '==', true));
   return onSnapshot(
     q,
     (snap) => {
@@ -1913,7 +1913,7 @@ export async function saveBrandAd(
   if (trimmedImg && !isValidImageUrlInput(trimmedImg)) {
     throw new Error('Ad banner image must be an uploaded image or a valid http(s) URL.');
   }
-  const ref = ad.id ? doc(db, 'brandAds', ad.id) : doc(collection(db, 'brandAds'));
+  const ref = ad.id ? doc(requireDb(), 'brandAds', ad.id) : doc(collection(requireDb(), 'brandAds'));
   const path = `brandAds/${ref.id}`;
   try {
     if (ad.id) {
@@ -1962,16 +1962,16 @@ export async function saveBrandAd(
 
 export async function deleteBrandAd(adId: string): Promise<void> {
   try {
-    await deleteDoc(doc(db, 'brandAds', adId));
+    await deleteDoc(doc(requireDb(), 'brandAds', adId));
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, `brandAds/${adId}`);
   }
 }
 
 export async function recordBrandAdImpression(adId: string): Promise<void> {
-  if (!auth.currentUser) return;
+  if (!requireAuth().currentUser) return;
   try {
-    await updateDoc(doc(db, 'brandAds', adId), {
+    await updateDoc(doc(requireDb(), 'brandAds', adId), {
       impressions: increment(1),
     });
   } catch {
@@ -1980,9 +1980,9 @@ export async function recordBrandAdImpression(adId: string): Promise<void> {
 }
 
 export async function recordBrandAdClick(adId: string): Promise<void> {
-  if (!auth.currentUser) return;
+  if (!requireAuth().currentUser) return;
   try {
-    await updateDoc(doc(db, 'brandAds', adId), {
+    await updateDoc(doc(requireDb(), 'brandAds', adId), {
       clicks: increment(1),
     });
   } catch {
@@ -1991,6 +1991,6 @@ export async function recordBrandAdClick(adId: string): Promise<void> {
 }
 
 export async function checkRestaurantExists(): Promise<boolean> {
-  const snap = await getDocs(query(collection(db, 'restaurants'), limit(1)));
+  const snap = await getDocs(query(collection(requireDb(), 'restaurants'), limit(1)));
   return !snap.empty;
 }
