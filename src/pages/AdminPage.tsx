@@ -41,7 +41,6 @@ import {
   isFreePlan,
   resolveRestaurantFeatures,
 } from '../lib/features';
-import { restaurant as mockRestaurant } from '../lib/mock';
 import { computePnlSummary, formatRs, getRangeCutoffMs } from '../lib/pricing';
 import { generateBrandedQrPdf } from '../lib/qrPdfGenerator';
 import {
@@ -2074,7 +2073,7 @@ export const AdminPage: React.FC = () => {
                     >
                       <BrandLogo
                         compact
-                        title={restaurant?.name || mockRestaurant.name}
+                        title={restaurant?.name || 'Restaurant'}
                         logoUrl={restaurant?.logoUrl}
                       />
                       <div className="p-2.5 bg-white border border-hairline rounded-[6px]">
