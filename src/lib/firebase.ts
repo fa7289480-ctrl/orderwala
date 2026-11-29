@@ -112,10 +112,24 @@ if (app) {
   }
 }
 
-/** Null-safe Firestore. Callers must guard with isFirebaseConfigured / null checks. */
+/** Null-safe Firestore export for UI/config checks. Services should use requireDb(). */
 export const db: Firestore | null = dbInstance;
-/** Null-safe Auth. Callers must guard with isFirebaseConfigured / null checks. */
+/** Null-safe Auth export for UI/config checks. Services should use requireAuth(). */
 export const auth: Auth | null = authInstance;
+
+export function requireDb(): Firestore {
+  if (!dbInstance) {
+    throw new Error('Firestore is not configured or could not be initialized. Check Firebase environment variables and browser storage/network access.');
+  }
+  return dbInstance;
+}
+
+export function requireAuth(): Auth {
+  if (!authInstance) {
+    throw new Error('Firebase Authentication is not configured or could not be initialized. Check Firebase environment variables.');
+  }
+  return authInstance;
+}
 
 export function isTransientFirestoreOfflineError(error: unknown): boolean {
   const code = (error as { code?: string })?.code || '';
