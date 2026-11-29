@@ -255,7 +255,7 @@ service cloud.firestore {
     function hasValidOrderItems(items) {
       return items is list
         && items.size() >= 1
-        && items.size() <= 20
+        && items.size() <= 9
         && isValidOrderItem(items[0])
         && (items.size() < 2 || isValidOrderItem(items[1]))
         && (items.size() < 3 || isValidOrderItem(items[2]))
@@ -275,7 +275,7 @@ service cloud.firestore {
         && (items.size() < 17 || isValidOrderItem(items[16]))
         && (items.size() < 18 || isValidOrderItem(items[17]))
         && (items.size() < 19 || isValidOrderItem(items[18]))
-        && (items.size() < 20 || isValidOrderItem(items[19]));
+        && (items.size() < 9 || isValidOrderItem(items[8]));
     }
 
     function isValidOrder(data) {
@@ -839,6 +839,9 @@ service cloud.firestore {
                 && incoming().discount == 0
                 && (!('orderType' in incoming()) || incoming().orderType == 'dine_in')
                 && restaurantData(incoming().restaurantId).orderingEnabled == true
+                && incoming().items.size() <= 9
+                && incoming().tax == incoming().subtotal * restaurantData(incoming().restaurantId).taxRate / 100
+                && incoming().serviceCharge == incoming().subtotal * restaurantData(incoming().restaurantId).serviceChargePercent / 100
               )
               || (
                 incoming().source in ['waiter', 'pos']
