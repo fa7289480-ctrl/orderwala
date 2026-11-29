@@ -252,6 +252,45 @@ service cloud.firestore {
         && item.qty is int && item.qty >= 1 && item.qty <= 99;
     }
 
+    function hasTrustedBasePrices(items, restaurantId) {
+      return items.size() >= 1
+        && items.size() <= 9
+        && get(/databases/$(database)/documents/menuItems/$(items[0].menuItemId)).data.restaurantId == restaurantId
+        && get(/databases/$(database)/documents/menuItems/$(items[0].menuItemId)).data.price == items[0].price
+        && (items.size() < 2 || (
+          get(/databases/$(database)/documents/menuItems/$(items[1].menuItemId)).data.restaurantId == restaurantId
+          && get(/databases/$(database)/documents/menuItems/$(items[1].menuItemId)).data.price == items[1].price
+        ))
+        && (items.size() < 3 || (
+          get(/databases/$(database)/documents/menuItems/$(items[2].menuItemId)).data.restaurantId == restaurantId
+          && get(/databases/$(database)/documents/menuItems/$(items[2].menuItemId)).data.price == items[2].price
+        ))
+        && (items.size() < 4 || (
+          get(/databases/$(database)/documents/menuItems/$(items[3].menuItemId)).data.restaurantId == restaurantId
+          && get(/databases/$(database)/documents/menuItems/$(items[3].menuItemId)).data.price == items[3].price
+        ))
+        && (items.size() < 5 || (
+          get(/databases/$(database)/documents/menuItems/$(items[4].menuItemId)).data.restaurantId == restaurantId
+          && get(/databases/$(database)/documents/menuItems/$(items[4].menuItemId)).data.price == items[4].price
+        ))
+        && (items.size() < 6 || (
+          get(/databases/$(database)/documents/menuItems/$(items[5].menuItemId)).data.restaurantId == restaurantId
+          && get(/databases/$(database)/documents/menuItems/$(items[5].menuItemId)).data.price == items[5].price
+        ))
+        && (items.size() < 7 || (
+          get(/databases/$(database)/documents/menuItems/$(items[6].menuItemId)).data.restaurantId == restaurantId
+          && get(/databases/$(database)/documents/menuItems/$(items[6].menuItemId)).data.price == items[6].price
+        ))
+        && (items.size() < 8 || (
+          get(/databases/$(database)/documents/menuItems/$(items[7].menuItemId)).data.restaurantId == restaurantId
+          && get(/databases/$(database)/documents/menuItems/$(items[7].menuItemId)).data.price == items[7].price
+        ))
+        && (items.size() < 9 || (
+          get(/databases/$(database)/documents/menuItems/$(items[8].menuItemId)).data.restaurantId == restaurantId
+          && get(/databases/$(database)/documents/menuItems/$(items[8].menuItemId)).data.price == items[8].price
+        ));
+    }
+
     function hasValidOrderItems(items) {
       return items is list
         && items.size() >= 1
@@ -840,6 +879,7 @@ service cloud.firestore {
                 && (!('orderType' in incoming()) || incoming().orderType == 'dine_in')
                 && restaurantData(incoming().restaurantId).orderingEnabled == true
                 && incoming().items.size() <= 9
+                && hasTrustedBasePrices(incoming().items, incoming().restaurantId)
                 && incoming().tax == incoming().subtotal * restaurantData(incoming().restaurantId).taxRate / 100
                 && incoming().serviceCharge == incoming().subtotal * restaurantData(incoming().restaurantId).serviceChargePercent / 100
               )
