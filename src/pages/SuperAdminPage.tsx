@@ -59,7 +59,25 @@ import {
   updateRestaurantSettings,
   writeAuditLog,
 } from '../services/firestoreService';
-import { FREE_PLAN_TEMPLATE } from '../services/seedService';
+const FREE_PLAN_TEMPLATE: Plan = {
+  id: 'plan_free',
+  name: 'Free (Ad-Supported)',
+  priceMonthly: 0,
+  priceYearly: 0,
+  gracePeriodDays: 30,
+  features: ['Rs 0/month — Supported by sponsor brand ads', 'Digital QR Menu (English + Urdu) & live order tracking', 'Up to 5 dining tables & 2 staff accounts', '300 orders per month'],
+  maxTables: 5,
+  maxStaff: 2,
+  maxOrdersPerMonth: 300,
+  hasKitchenDisplay: false,
+  hasWaiterDashboard: false,
+  hasReports: false,
+  hasInventory: false,
+  hasDelivery: false,
+  hasReservations: false,
+  hasLoyalty: false,
+  showAds: true,
+};
 import type {
   AuditLog,
   BillingCycle,

@@ -13,8 +13,8 @@ import {
 import { doc, getDoc, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
 import {
   auth,
-  db,
-  isFirebaseConfigured,
+  requireAuth,
+  requireDb,
   isTransientFirestoreOfflineError,
 } from '../lib/firebase';
 import { formatFirebaseAuthError } from '../lib/authErrors';
@@ -82,12 +82,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const promise = (async (): Promise<UserProfile | null> => {
       setConnectionError(null);
       setUnassignedUid(null);
-      if (!db || !isFirebaseConfigured) {
-        setConnectionError('Firebase is not configured. Missing environment variables.');
-        setProfile(null);
-        return null;
-      }
-      const userRef = doc(db, 'users', user.uid);
+      const userRef = doc(requireDb(), 'users', user.uid);
       let snap;
       try {
         snap = await getDocWithOfflineRetry(userRef);
@@ -102,7 +97,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         return null;
       }
 
-      if (snap && snap.exists()) {
+      if (snap.exists()) {
         const data = snap.data() as UserProfile;
         if (data.emailVerified !== user.emailVerified) {
           updateDoc(userRef, {
@@ -128,11 +123,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   useEffect(() => {
-    if (!auth || !isFirebaseConfigured) {
+    if (!auth) {
+      setFirebaseUser(null);
+      setProfile(null);
+      setConnectionError('Firebase Authentication could not be initialized. Check the Firebase environment configuration.');
       setLoading(false);
-      setConnectionError('Firebase is not configured. Missing environment variables.');
       return;
     }
+
     const unsub = onAuthStateChanged(auth, async (user) => {
       setFirebaseUser(user);
       if (user && !user.isAnonymous) {
@@ -147,15 +145,22 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setUnassignedUid(null);
       }
       setLoading(false);
+    }, (error) => {
+      console.error('[OrderWala] Auth state listener failed:', error);
+      setFirebaseUser(null);
+      setProfile(null);
+      setConnectionError('Firebase Authentication could not restore the session. Check Firebase configuration and network access.');
+      setLoading(false);
     });
+
     return () => unsub();
   }, [loadUserProfile]);
 
   const retryProfileLoad = useCallback(async (): Promise<void> => {
-    if (!auth?.currentUser || auth.currentUser.isAnonymous) return;
+    if (!requireAuth().currentUser || requireAuth().currentUser.isAnonymous) return;
     setLoading(true);
     try {
-      await loadUserProfile(auth.currentUser);
+      await loadUserProfile(requireAuth().currentUser);
     } catch {
       // connectionError already recorded in loadUserProfile
     } finally {
@@ -175,12 +180,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const signInWithEmail = async (email: string, password: string): Promise<UserProfile | null> => {
-    if (!auth || !isFirebaseConfigured) {
-      throw new Error('Firebase is not configured. Missing environment variables.');
-    }
     setProviderWarning(null);
     try {
-      const cred = await signInWithEmailAndPassword(auth, email.trim(), password);
+      const cred = await signInWithEmailAndPassword(requireAuth(), email.trim(), password);
       return await loadUserProfile(cred.user);
     } catch (err) {
       return mapAuthError(err);
@@ -188,13 +190,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const signInWithGoogle = async (): Promise<UserProfile | null> => {
-    if (!auth || !isFirebaseConfigured) {
-      throw new Error('Firebase is not configured. Missing environment variables.');
-    }
     setProviderWarning(null);
     const provider = new GoogleAuthProvider();
     try {
-      const cred = await signInWithPopup(auth, provider);
+      const cred = await signInWithPopup(requireAuth(), provider);
       return await loadUserProfile(cred.user);
     } catch (err) {
       return mapAuthError(err);
@@ -202,11 +201,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const sendResetEmail = async (email: string): Promise<void> => {
-    if (!auth || !isFirebaseConfigured) {
-      throw new Error('Firebase is not configured. Missing environment variables.');
-    }
     try {
-      await sendPasswordResetEmail(auth, email.trim());
+      await sendPasswordResetEmail(requireAuth(), email.trim());
     } catch (err) {
       const authMsg = formatFirebaseAuthError(err, 'signin');
       if (authMsg) throw new Error(authMsg);
@@ -215,27 +211,23 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const resendVerificationEmail = async (): Promise<void> => {
-    if (!auth || !isFirebaseConfigured) {
-      throw new Error('Firebase is not configured. Missing environment variables.');
-    }
-    if (!auth.currentUser || auth.currentUser.isAnonymous) {
+    if (!requireAuth().currentUser || requireAuth().currentUser.isAnonymous) {
       throw new Error('Sign in with a staff account first.');
     }
-    await sendEmailVerification(auth.currentUser);
+    await sendEmailVerification(requireAuth().currentUser!);
   };
 
   const ensureAnonymousCustomer = useCallback(async (): Promise<User | null> => {
-    if (!auth || !isFirebaseConfigured) return null;
-    if (auth.currentUser) return auth.currentUser;
+    if (requireAuth().currentUser) return requireAuth().currentUser;
     if (inFlightAnonAuth.current) return inFlightAnonAuth.current;
 
     const promise = (async (): Promise<User | null> => {
       try {
-        if (typeof auth.authStateReady === 'function') {
-          await auth.authStateReady();
+        if (typeof requireAuth().authStateReady === 'function') {
+          await requireAuth().authStateReady();
         }
-        if (auth.currentUser) return auth.currentUser;
-        const cred = await signInAnonymously(auth);
+        if (requireAuth().currentUser) return requireAuth().currentUser;
+        const cred = await signInAnonymously(requireAuth());
         setProviderWarning(null);
         return cred.user;
       } catch (err) {
@@ -266,9 +258,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   const signOut = async (): Promise<void> => {
-    if (auth) {
-      await firebaseSignOut(auth);
-    }
+    await firebaseSignOut(requireAuth());
     setProfile(null);
     setUnassignedUid(null);
   };

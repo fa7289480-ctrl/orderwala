@@ -41,7 +41,6 @@ import {
   isFreePlan,
   resolveRestaurantFeatures,
 } from '../lib/features';
-import { restaurant as mockRestaurant } from '../lib/mock';
 import { computePnlSummary, formatRs, getRangeCutoffMs } from '../lib/pricing';
 import { generateBrandedQrPdf } from '../lib/qrPdfGenerator';
 import {
@@ -94,7 +93,6 @@ import {
   subscribeSuppliers,
   updateNotificationSettings,
 } from '../services/operationsService';
-import { DEMO_RESTAURANT_ID } from '../services/seedService';
 import type {
   AuditLog,
   CashDrawerSession,
@@ -192,7 +190,7 @@ export const AdminPage: React.FC = () => {
   }, [location.pathname, tableId]);
 
   const [selectedRestId, setSelectedRestId] = useState<string>(
-    profile?.restaurantId || DEMO_RESTAURANT_ID
+    profile?.restaurantId || ''
   );
   const [restaurants, setRestaurants] = useState<Restaurant[]>([]);
   const [restaurant, setRestaurant] = useState<Restaurant | null>(null);
@@ -2064,7 +2062,7 @@ export const AdminPage: React.FC = () => {
             >
               <AnimatePresence initial={false}>
                 {tables.map((table) => {
-                  const url = buildTableQrUrl(restaurant?.slug || 'demo', table.label, resolvedQrOrigin);
+                  const url = buildTableQrUrl(restaurant?.slug || '', table.label, resolvedQrOrigin);
                   return (
                     <motion.div
                       key={table.id}
@@ -2075,7 +2073,7 @@ export const AdminPage: React.FC = () => {
                     >
                       <BrandLogo
                         compact
-                        title={restaurant?.name || mockRestaurant.name}
+                        title={restaurant?.name || 'Restaurant'}
                         logoUrl={restaurant?.logoUrl}
                       />
                       <div className="p-2.5 bg-white border border-hairline rounded-[6px]">

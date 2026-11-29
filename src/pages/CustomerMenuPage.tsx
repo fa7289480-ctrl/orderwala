@@ -576,7 +576,7 @@ export const CustomerMenuPage: React.FC = () => {
               Restaurant menu not found
             </h1>
             <p className="text-sm text-muted">
-              No branch matches “{restaurantSlug}”, or the demo database has not been seeded yet.
+              No restaurant matches “{restaurantSlug}”. Check the QR code or restaurant URL.
             </p>
             <button
               type="button"
@@ -845,7 +845,7 @@ export const CustomerMenuPage: React.FC = () => {
                       delay: reduced ? 0 : Math.min(idx, 9) * 0.03,
                       ease: EASE_OUT,
                     }}
-                    className={`h-full bg-card border border-hairline rounded-[6px] p-4 flex gap-3 justify-between transition-opacity ${
+                    className={`card-lift h-full bg-card border border-hairline rounded-[6px] p-4 flex gap-3 justify-between transition-opacity ${
                       !item.available ? 'opacity-50' : ''
                     }`}
                   >
@@ -854,7 +854,7 @@ export const CustomerMenuPage: React.FC = () => {
                         src={item.imageUrl}
                         alt={lang === 'ur' && item.nameUr ? item.nameUr : item.nameEn}
                         hideOnError
-                        className="w-20 h-20 rounded-[6px] object-cover border border-hairline shrink-0 bg-cream"
+                        className="menu-food-image w-20 h-20 rounded-[6px] object-cover border border-hairline shrink-0 bg-cream"
                       />
                     )}
                     <div className="flex-1 min-w-0 flex flex-col justify-between gap-3">
@@ -880,8 +880,8 @@ export const CustomerMenuPage: React.FC = () => {
                             <span
                               className={
                                 isHighlightedFav
-                                  ? 'bg-sunshine text-forest italic font-medium px-2 py-1 rounded-[4px] inline-block'
-                                  : 'italic text-forest dark:text-kiwi font-medium'
+                                  ? 'food-badge-pop bg-sunshine text-forest italic font-medium px-2 py-1 rounded-[4px] inline-block'
+                                  : 'food-badge-pop italic text-forest dark:text-kiwi font-medium'
                               }
                             >
                               {t(lang, 'houseFavourite')}
