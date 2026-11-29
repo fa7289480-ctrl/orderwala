@@ -102,7 +102,7 @@ export function buildTableQrUrl(
   overrideOrigin?: string
 ): string {
   const origin = resolvePublicQrOrigin(overrideOrigin);
-  const safeSlug = encodeURIComponent(restaurantSlug.trim().toLowerCase() || 'demo');
+  const safeSlug = encodeURIComponent(restaurantSlug.trim().toLowerCase());
   const safeTable = encodeURIComponent(tableLabel.trim().toUpperCase() || 'T01');
   return `${origin}/m/${safeSlug}/${safeTable}`;
 }
