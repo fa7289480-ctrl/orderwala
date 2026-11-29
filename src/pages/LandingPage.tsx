@@ -328,7 +328,7 @@ export const LandingPage: React.FC = () => {
             {capabilities.map((item, idx) => (
               <article
                 key={item.num}
-                className={`h-full bg-card border border-hairline rounded-[6px] p-5 md:p-6 flex flex-col justify-between gap-3 ${
+                className={`card-lift h-full bg-card border border-hairline rounded-[6px] p-5 md:p-6 flex flex-col justify-between gap-3 ${
                   idx < 2 ? 'md:col-span-3' : 'md:col-span-2'
                 }`}
               >
@@ -365,7 +365,7 @@ export const LandingPage: React.FC = () => {
             {displayPlans.map((plan) => (
               <article
                 key={plan.id}
-                className={`h-full bg-card rounded-[6px] p-6 flex flex-col justify-between gap-6 border ${
+                className={`card-lift h-full bg-card rounded-[6px] p-6 flex flex-col justify-between gap-6 border ${
                   plan.featured ? 'border-forest dark:border-kiwi' : 'border-hairline'
                 }`}
               >
