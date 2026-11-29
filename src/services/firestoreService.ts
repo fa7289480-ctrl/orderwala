@@ -18,9 +18,9 @@ import {
   writeBatch,
   type Unsubscribe,
 } from 'firebase/firestore';
-import { sendPasswordResetEmail } from 'firebase/requireAuth()';
+import { sendPasswordResetEmail } from 'firebase/auth';
 import {
-  requireAuth(),
+  requireAuth,
   createStaffAuthAccount,
   requireDb,
   isTransientFirestoreOfflineError,
