@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Utensils } from 'lucide-react';
-import { PLATFORM_NAME, restaurant } from '../../lib/mock';
+import { PLATFORM_NAME } from '../../lib/mock';
 
 interface BrandLogoProps {
   title?: string;
@@ -11,7 +11,7 @@ interface BrandLogoProps {
 
 export const BrandLogo: React.FC<BrandLogoProps> = ({
   title = PLATFORM_NAME,
-  tagline = restaurant.tagline,
+  tagline = 'Restaurant Management Platform',
   logoUrl,
   compact = false,
 }) => {
