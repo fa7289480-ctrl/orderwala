@@ -48,7 +48,6 @@ import {
   subscribeCashDrawers,
   subscribeLoyaltyAccounts,
 } from '../services/operationsService';
-import { DEMO_RESTAURANT_ID } from '../services/seedService';
 import type {
   CashDrawerSession,
   DiningTable,
@@ -103,7 +102,7 @@ export const WaiterPage: React.FC<WaiterPageProps> = ({ mode = 'waiter' }) => {
   const baseOrdersPath = mode === 'pos' ? '/pos/orders' : '/waiter/orders';
 
   const [selectedRestId, setSelectedRestId] = useState<string>(
-    profile?.restaurantId || DEMO_RESTAURANT_ID
+    profile?.restaurantId || ''
   );
   const [restaurants, setRestaurants] = useState<Restaurant[]>([]);
   const [restaurant, setRestaurant] = useState<Restaurant | null>(null);
