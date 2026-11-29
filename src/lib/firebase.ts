@@ -1,10 +1,10 @@
-import { deleteApp, initializeApp } from 'firebase/app';
+import { deleteApp, initializeApp, type FirebaseApp } from 'firebase/app';
 import {
   createUserWithEmailAndPassword,
   deleteUser,
   getAuth,
   sendEmailVerification,
-  signOut as firebaseSignOut,
+  type Auth,
 } from 'firebase/auth';
 import {
   doc,
@@ -16,60 +16,106 @@ import {
   persistentSingleTabManager,
   type Firestore,
 } from 'firebase/firestore';
-import rawConfig from '../../firebase-applet-config.json';
+
+const REQUIRED_ENV_KEYS = [
+  'VITE_FIREBASE_API_KEY',
+  'VITE_FIREBASE_AUTH_DOMAIN',
+  'VITE_FIREBASE_PROJECT_ID',
+  'VITE_FIREBASE_STORAGE_BUCKET',
+  'VITE_FIREBASE_MESSAGING_SENDER_ID',
+  'VITE_FIREBASE_APP_ID',
+] as const;
+
+function readEnv(key: string): string | undefined {
+  const val = import.meta.env[key];
+  return typeof val === 'string' && val.trim().length > 0 ? val.trim() : undefined;
+}
+
+export function getMissingFirebaseEnvKeys(): string[] {
+  return REQUIRED_ENV_KEYS.filter((k) => !readEnv(k));
+}
 
 export const firebaseConfig = {
-  apiKey: import.meta.env.VITE_FIREBASE_API_KEY || rawConfig.apiKey,
-  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN || rawConfig.authDomain,
-  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID || rawConfig.projectId,
-  storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET || rawConfig.storageBucket,
-  messagingSenderId:
-    import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID || rawConfig.messagingSenderId,
-  appId: import.meta.env.VITE_FIREBASE_APP_ID || rawConfig.appId,
-  firestoreDatabaseId:
-    import.meta.env.VITE_FIREBASE_DATABASE_ID || rawConfig.firestoreDatabaseId,
+  apiKey: readEnv('VITE_FIREBASE_API_KEY') ?? '',
+  authDomain: readEnv('VITE_FIREBASE_AUTH_DOMAIN') ?? '',
+  projectId: readEnv('VITE_FIREBASE_PROJECT_ID') ?? '',
+  storageBucket: readEnv('VITE_FIREBASE_STORAGE_BUCKET') ?? '',
+  messagingSenderId: readEnv('VITE_FIREBASE_MESSAGING_SENDER_ID') ?? '',
+  appId: readEnv('VITE_FIREBASE_APP_ID') ?? '',
+  firestoreDatabaseId: readEnv('VITE_FIREBASE_DATABASE_ID') || undefined,
 };
 
-const app = initializeApp(firebaseConfig);
+export const isFirebaseConfigured = getMissingFirebaseEnvKeys().length === 0;
 
-function createFirestoreInstance(): Firestore {
+let app: FirebaseApp | null = null;
+let dbInstance: Firestore | null = null;
+let authInstance: Auth | null = null;
+
+if (isFirebaseConfigured) {
+  try {
+    app = initializeApp(firebaseConfig);
+  } catch (err) {
+    console.error('[OrderWala] Firebase app init failed:', err);
+    app = null;
+  }
+}
+
+function createFirestoreInstance(firebaseApp: FirebaseApp): Firestore {
   const hasIndexedDb = typeof window !== 'undefined' && 'indexedDB' in window;
   const hasBroadcastChannel = typeof BroadcastChannel !== 'undefined';
+  const dbId = firebaseConfig.firestoreDatabaseId;
 
   if (hasIndexedDb) {
     try {
       return initializeFirestore(
-        app,
+        firebaseApp,
         {
-          experimentalForceLongPolling: true,
+          experimentalAutoDetectLongPolling: true,
           localCache: persistentLocalCache({
             tabManager: hasBroadcastChannel
               ? persistentMultipleTabManager()
               : persistentSingleTabManager({ forceOwnership: false }),
           }),
         },
-        firebaseConfig.firestoreDatabaseId
+        dbId
       );
     } catch {
-      // Fall through to in-memory long-polling Firestore when IndexedDB is restricted (e.g., private mode / WebViews)
+      // Fall through when IndexedDB is restricted (private mode / WebViews)
     }
   }
 
   try {
     return initializeFirestore(
-      app,
+      firebaseApp,
       {
-        experimentalForceLongPolling: true,
+        experimentalAutoDetectLongPolling: true,
       },
-      firebaseConfig.firestoreDatabaseId
+      dbId
     );
   } catch {
-    return getFirestore(app, firebaseConfig.firestoreDatabaseId);
+    return getFirestore(firebaseApp, dbId);
   }
 }
 
-export const db = createFirestoreInstance();
-export const auth = getAuth(app);
+if (app) {
+  try {
+    dbInstance = createFirestoreInstance(app);
+  } catch (err) {
+    console.error('[OrderWala] Firestore init failed:', err);
+    dbInstance = null;
+  }
+  try {
+    authInstance = getAuth(app);
+  } catch (err) {
+    console.error('[OrderWala] Auth init failed:', err);
+    authInstance = null;
+  }
+}
+
+/** Null-safe Firestore. Callers must guard with isFirebaseConfigured / null checks. */
+export const db: Firestore | null = dbInstance;
+/** Null-safe Auth. Callers must guard with isFirebaseConfigured / null checks. */
+export const auth: Auth | null = authInstance;
 
 export function isTransientFirestoreOfflineError(error: unknown): boolean {
   const code = (error as { code?: string })?.code || '';
@@ -81,10 +127,8 @@ export function isTransientFirestoreOfflineError(error: unknown): boolean {
   );
 }
 
-/**
- * Validates Firestore server connectivity on startup as required by SDK guidelines.
- */
 export async function testFirestoreConnection(): Promise<boolean> {
+  if (!db || !isFirebaseConfigured) return false;
   if (typeof navigator !== 'undefined' && !navigator.onLine) {
     return false;
   }
@@ -113,19 +157,18 @@ export async function testFirestoreConnection(): Promise<boolean> {
   }
 }
 
-void testFirestoreConnection();
+if (isFirebaseConfigured && db) {
+  void testFirestoreConnection();
+}
 
-/**
- * Creates a Firebase Auth email/password account using an isolated secondary app instance
- * so the currently signed-in Owner or Super Admin session is never displaced.
- * If `onCreated` (e.g. writing Firestore user/restaurant docs) fails, rolls back by deleting
- * the newly created Auth account so no orphaned Auth accounts remain.
- */
 export async function createStaffAuthAccount(
   email: string,
   password: string,
   onCreated?: (uid: string) => Promise<void>
 ): Promise<{ uid: string; verificationSent: boolean }> {
+  if (!isFirebaseConfigured || !app) {
+    throw new Error('Firebase is not configured. Missing environment variables.');
+  }
   const secondaryApp = initializeApp(
     firebaseConfig,
     `staff-creator-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
@@ -143,20 +186,29 @@ export async function createStaffAuthAccount(
         await sendEmailVerification(credential.user);
         verificationSent = true;
       } catch {
-        // Verification dispatch is best-effort (do not fail account creation if blocked)
+        // Verification dispatch is best-effort
       }
     } catch (downstreamErr) {
       try {
         await deleteUser(credential.user);
       } catch {
-        // Ignore secondary rollback failure; rethrow root error
+        // Ignore secondary rollback failure
       }
       throw downstreamErr;
     } finally {
-      await firebaseSignOut(secondaryAuth).catch(() => undefined);
+      try {
+        await deleteApp(secondaryApp);
+      } catch {
+        // ignore
+      }
     }
     return { uid, verificationSent };
-  } finally {
-    await deleteApp(secondaryApp);
+  } catch (err) {
+    try {
+      await deleteApp(secondaryApp);
+    } catch {
+      // ignore
+    }
+    throw err;
   }
 }
