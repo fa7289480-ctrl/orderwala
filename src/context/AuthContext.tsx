@@ -12,6 +12,7 @@ import {
 } from 'firebase/auth';
 import { doc, getDoc, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
 import {
+  auth,
   requireAuth,
   requireDb,
   isTransientFirestoreOfflineError,
@@ -122,7 +123,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   useEffect(() => {
-    const unsub = onAuthStateChanged(requireAuth(), async (user) => {
+    if (!auth) {
+      setFirebaseUser(null);
+      setProfile(null);
+      setConnectionError('Firebase Authentication could not be initialized. Check the Firebase environment configuration.');
+      setLoading(false);
+      return;
+    }
+
+    const unsub = onAuthStateChanged(auth, async (user) => {
       setFirebaseUser(user);
       if (user && !user.isAnonymous) {
         try {
@@ -136,7 +145,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setUnassignedUid(null);
       }
       setLoading(false);
+    }, (error) => {
+      console.error('[OrderWala] Auth state listener failed:', error);
+      setFirebaseUser(null);
+      setProfile(null);
+      setConnectionError('Firebase Authentication could not restore the session. Check Firebase configuration and network access.');
+      setLoading(false);
     });
+
     return () => unsub();
   }, [loadUserProfile]);
 
