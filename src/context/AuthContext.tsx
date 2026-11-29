@@ -12,8 +12,6 @@ import {
 } from 'firebase/auth';
 import { doc, getDoc, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
 import {
-  auth,
-  createStaffAuthAccount,
   requireAuth,
   requireDb,
   isTransientFirestoreOfflineError,
