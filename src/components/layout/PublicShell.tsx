@@ -1,4 +1,6 @@
 import React, { useState } from 'react';
+import { motion, useReducedMotion } from 'motion/react';
+import { EASE_OUT } from '../shared/MotionPrimitives';
 import { Link, useLocation } from 'react-router-dom';
 import { Moon, Sun } from 'lucide-react';
 import { useTheme } from '../../context/ThemeContext';
@@ -46,6 +48,7 @@ export const PublicShell: React.FC<PublicShellProps> = ({
   const { dark, toggleDark } = useTheme();
   const { pathname } = useLocation();
   const isUr = lang === 'ur';
+  const reduced = useReducedMotion();
 
   const navItems = [
     { to: PUBLIC_ROUTES.home, label: isUr ? 'ہوم' : 'Home' },
@@ -72,7 +75,7 @@ export const PublicShell: React.FC<PublicShellProps> = ({
                 <Link
                   key={item.to}
                   to={item.to}
-                  className={`whitespace-nowrap shrink-0 transition-colors underline-offset-4 ${
+                  className={`whitespace-nowrap shrink-0 transition-colors underline-offset-4 hover:-translate-y-px duration-150 ${
                     active
                       ? 'text-forest dark:text-kiwi underline font-semibold'
                       : 'text-muted hover:text-ink hover:underline'
@@ -111,7 +114,16 @@ export const PublicShell: React.FC<PublicShellProps> = ({
         </div>
       </header>
 
-      <main className="flex-1">{children}</main>
+      <main className="flex-1">
+        <motion.div
+          initial={reduced ? false : { opacity: 0, y: 6 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: reduced ? 0 : 0.2, ease: EASE_OUT }}
+          className="min-h-full"
+        >
+          {children}
+        </motion.div>
+      </main>
 
       <footer className="border-t border-hairline bg-card mt-auto no-print">
         <div className="container-staff py-8 space-y-6">
