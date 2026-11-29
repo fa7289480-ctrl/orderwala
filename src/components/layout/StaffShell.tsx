@@ -36,7 +36,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
 import { useToast } from '../../context/ToastContext';
 import { useUnsavedChanges } from '../../context/UnsavedChangesContext';
-import { PLATFORM_NAME, restaurant as mockRestaurant } from '../../lib/mock';
+import { PLATFORM_NAME } from '../../lib/mock';
 import type { UserRole } from '../../types/models';
 import { BrandLogo } from '../shared/BrandLogo';
 import { BottomSheetModal, RouteTransition } from '../shared/MotionPrimitives';
@@ -332,7 +332,7 @@ export const StaffShell: React.FC<StaffShellProps> = ({
   const displayRestName =
     profile?.role === 'super_admin'
       ? PLATFORM_NAME
-      : restaurantName || mockRestaurant.name;
+      : restaurantName || 'Restaurant';
 
   // Phone bottom nav: max 5 items; if >5 items, show first 4 + "More"
   const hasMoreMenu = navItems.length > 5;
@@ -361,7 +361,7 @@ export const StaffShell: React.FC<StaffShellProps> = ({
             tagline={
               profile
                 ? `${profile.name} · ${profile.role.replace('_', ' ')}`
-                : mockRestaurant.tagline
+                : 'Restaurant operations platform'
             }
             logoUrl={profile?.role === 'super_admin' ? undefined : logoUrl}
           />
