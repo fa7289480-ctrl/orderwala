@@ -576,7 +576,7 @@ export const CustomerMenuPage: React.FC = () => {
               Restaurant menu not found
             </h1>
             <p className="text-sm text-muted">
-              No branch matches “{restaurantSlug}”, or the demo database has not been seeded yet.
+              No restaurant matches “{restaurantSlug}”. Check the QR code or restaurant URL.
             </p>
             <button
               type="button"
