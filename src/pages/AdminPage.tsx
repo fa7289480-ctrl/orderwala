@@ -24,6 +24,7 @@ import { CreditLine } from '../components/credit-line';
 import { StaffShell, type BreadcrumbItem } from '../components/layout/StaffShell';
 import { BrandLogo } from '../components/shared/BrandLogo';
 import { ImageUploadField } from '../components/shared/ImageUploadField';
+import { PaymentQrSettings } from '../components/admin/PaymentQrSettings';
 import {
   BottomSheetModal,
   CountUpNumber,
@@ -2979,6 +2980,7 @@ export const AdminPage: React.FC = () => {
               </div>
             </form>
 
+            <div className="lg:col-span-7"><PaymentQrSettings restaurantId={restaurant.id} /></div>
             <div className="lg:col-span-5 space-y-6">
               <form
                 onSubmit={handleSaveNotifications}

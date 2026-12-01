@@ -1139,6 +1139,52 @@ export async function closeTableAndPay(params: {
   }
 }
 
+export async function markOrdersPaidOnline(params: { orderIds: string[]; waiterUid: string; restaurantId: string }): Promise<void> {
+  if (!params.orderIds.length || params.orderIds.length > 20) throw new Error('Invalid bill order selection.');
+  try {
+    await runTransaction(requireDb(), async (tx) => {
+      const refs = params.orderIds.map((id) => doc(requireDb(), 'orders', id));
+      const snaps = await Promise.all(refs.map((ref) => tx.get(ref)));
+      for (let i = 0; i < snaps.length; i++) {
+        const snap = snaps[i];
+        if (!snap.exists()) throw new Error('Bill order no longer exists.');
+        const order = snap.data() as Order;
+        if (order.restaurantId !== params.restaurantId || order.paymentStatus !== 'unpaid' || order.status === 'cancelled' || order.status === 'completed') {
+          throw new Error('Bill changed or belongs to another restaurant. Refresh and try again.');
+        }
+      }
+      const firstOrder = snaps[0].data() as Order;
+      if (snaps.some((snap) => (snap.data() as Order).tableId !== firstOrder.tableId)) {
+        throw new Error('One bill can only contain orders from the same table.');
+      }
+      const tableRef = doc(requireDb(), 'tables', firstOrder.tableId);
+      const tableSnap = await tx.get(tableRef);
+      const firstOrder = snaps[0].data() as Order;
+      if (snaps.some((snap) => (snap.data() as Order).tableId !== firstOrder.tableId)) {
+        throw new Error('One bill can only contain orders from the same table.');
+      }
+      const tableRef = doc(requireDb(), 'tables', firstOrder.tableId);
+      const tableSnap = await tx.get(tableRef);
+      for (const snap of snaps) {
+        tx.update(snap.ref, {
+          status: 'completed',
+          paymentStatus: 'paid',
+          paymentMethod: 'online',
+          paidAt: serverTimestamp(),
+          paidBy: params.waiterUid,
+          completedAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+      if (tableSnap.exists()) {
+        tx.update(tableRef, { status: 'free', guests: 0, seatedAt: null, activeSessionId: '' });
+      }
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, 'orders/online-payment');
+  }
+}
+
 // -----------------------------------------------------------------------------
 // Owner Admin CRUD
 // -----------------------------------------------------------------------------

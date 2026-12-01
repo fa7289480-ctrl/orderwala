@@ -6,7 +6,7 @@ export type BillingCycle = 'monthly' | 'yearly';
 export type TableStatus = 'free' | 'occupied' | 'needs_bill';
 export type OrderStatus = 'received' | 'preparing' | 'ready' | 'served' | 'completed' | 'cancelled';
 export type PaymentStatus = 'unpaid' | 'paid';
-export type PaymentMethod = 'unpaid' | 'cash' | 'card' | 'jazzcash' | 'easypaisa';
+export type PaymentMethod = 'unpaid' | 'cash' | 'card' | 'jazzcash' | 'easypaisa' | 'online';
 export type OrderSource = 'qr' | 'waiter' | 'pos';
 export type OrderType = 'dine_in' | 'takeaway' | 'delivery';
 export type RefundStatus = 'none' | 'partial' | 'full';
@@ -148,6 +148,8 @@ export interface Order {
   status: OrderStatus;
   paymentStatus: PaymentStatus;
   paymentMethod: PaymentMethod;
+  paidAt?: unknown;
+  paidBy?: string;
   source: OrderSource;
   orderType?: OrderType;
   customerName?: string;
