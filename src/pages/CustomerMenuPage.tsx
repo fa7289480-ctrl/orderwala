@@ -855,7 +855,7 @@ export const CustomerMenuPage: React.FC = () => {
                         src={item.imageUrl}
                         alt={lang === 'ur' && item.nameUr ? item.nameUr : item.nameEn}
                         hideOnError
-                        className="menu-food-image w-20 h-20 rounded-[6px] object-cover border border-hairline shrink-0 bg-cream transition-transform duration-200 motion-safe:group-hover:scale-[1.03]"
+                        className="menu-food-image w-20 h-20 rounded-[6px] object-cover border border-hairline shrink-0 bg-cream"
                       />
                     )}
                     <div className="flex-1 min-w-0 flex flex-col justify-between gap-3">
