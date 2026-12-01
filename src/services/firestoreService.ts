@@ -50,6 +50,7 @@ import type {
   OrderStatus,
   OrderType,
   PaymentMethod,
+  PaymentMethodConfig,
   Plan,
   PlanFeatureFlags,
   Recipe,
@@ -1042,6 +1043,8 @@ export async function closeTableAndPay(params: {
   table: DiningTable;
   ordersToClose: Order[];
   paymentMethod: Exclude<PaymentMethod, 'unpaid'>;
+  paymentMethodLabel?: string;
+  paidBy?: { uid: string; name: string };
   loyaltyAccountId?: string;
   pointsRedeemed?: number;
   openDrawerId?: string;
@@ -1089,6 +1092,8 @@ export async function closeTableAndPay(params: {
           status: 'completed',
           paymentStatus: 'paid',
           paymentMethod: params.paymentMethod,
+          paymentMethodLabel: params.paymentMethodLabel || params.paymentMethod,
+          ...(params.paidBy ? { paidByUid: params.paidBy.uid, paidByName: params.paidBy.name, paymentVerifiedAt: serverTimestamp() } : {}),
           completedAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
           ...(params.loyaltyAccountId && !firstUpdated
@@ -1456,6 +1461,21 @@ export async function updateRestaurantSettings(
 ): Promise<void> {
   const path = `restaurants/${restaurantId}`;
   const cleanUpdates = { ...updates };
+  if ('paymentMethods' in cleanUpdates) {
+    const methods = (cleanUpdates.paymentMethods || []) as PaymentMethodConfig[];
+    if (methods.length > 20) throw new Error('You can configure up to 20 payment methods.');
+    const ids = new Set<string>();
+    cleanUpdates.paymentMethods = methods.map((method) => {
+      const id = String(method.id || '').trim().toLowerCase().replace(/[^a-z0-9_-]/g, '-').slice(0, 48);
+      const label = String(method.label || '').trim().slice(0, 40);
+      if (!id || !label || ids.has(id)) throw new Error('Each payment method needs a unique ID and name.');
+      ids.add(id);
+      for (const field of [method.qrImageUrl || '']) {
+        if (field && !isValidImageUrlInput(field)) throw new Error('Payment QR must be an uploaded image or a valid http(s) URL.');
+      }
+      return { ...method, id, label, accountTitle: (method.accountTitle || '').slice(0, 100), accountNumber: (method.accountNumber || '').slice(0, 100), iban: (method.iban || '').slice(0, 100), instructions: (method.instructions || '').slice(0, 240), qrImageUrl: (method.qrImageUrl || '').slice(0, MAX_IMAGE_STRING_LENGTH) };
+    });
+  }
   if ('logoUrl' in cleanUpdates) {
     const trimmedLogo = (cleanUpdates.logoUrl || '').trim();
     if (trimmedLogo && !isValidImageUrlInput(trimmedLogo)) {
