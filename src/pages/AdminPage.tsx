@@ -2199,7 +2199,7 @@ export const AdminPage: React.FC = () => {
                   <div className="flex flex-col items-center gap-3 py-4 bg-cream border border-hairline rounded-[6px]">
                     <BrandLogo
                       compact
-                      title={restaurant?.name || mockRestaurant.name}
+                      title={restaurant?.name || 'OrderWala'}
                       logoUrl={restaurant?.logoUrl}
                     />
                     <div className="p-3 bg-white border border-hairline rounded-[6px]">

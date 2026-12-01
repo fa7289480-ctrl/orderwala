@@ -1460,7 +1460,7 @@ export const WaiterPage: React.FC<WaiterPageProps> = ({ mode = 'waiter' }) => {
             </div>
 
             <ReceiptCard
-              title={restaurant?.name || name}
+              title={restaurant?.name || 'OrderWala'}
               subtitle={billTargetLabel}
               items={combinedBillItems}
               subtotal={billSummary.subtotal}

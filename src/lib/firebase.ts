@@ -93,7 +93,7 @@ function createFirestoreInstance(firebaseApp: FirebaseApp): Firestore {
       dbId
     );
   } catch {
-    return getFirestore(firebaseApp, dbId);
+    return dbId ? getFirestore(firebaseApp, dbId) : getFirestore(firebaseApp);
   }
 }
 

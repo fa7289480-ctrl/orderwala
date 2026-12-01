@@ -631,7 +631,7 @@ export const StaffShell: React.FC<StaffShellProps> = ({
           })}
 
           {hasMoreMenu && (
-            <button
+            <motion.button
               type="button"
               onClick={() => setMoreOpen(true)}
               whileTap={reduced ? undefined : { scale: 0.94 }}
@@ -658,7 +658,7 @@ export const StaffShell: React.FC<StaffShellProps> = ({
               )}
               <MoreHorizontal className="w-5 h-5 shrink-0" />
               <span>More</span>
-            </button>
+            </motion.button>
           )}
         </div>
       </nav>
