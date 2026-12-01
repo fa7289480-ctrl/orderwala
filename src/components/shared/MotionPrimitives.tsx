@@ -136,7 +136,7 @@ export const BottomSheetModal: React.FC<BottomSheetModalProps> = ({
   if (typeof document === 'undefined') return null;
 
   return createPortal(
-    <AnimatePresence>
+    <AnimatePresence initial={false}>
       {open && (
         <motion.div
           initial={reduced ? false : { opacity: 0 }}

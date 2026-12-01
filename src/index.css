@@ -133,7 +133,7 @@
   .btn-secondary,
   .btn-ghost {
     min-height: 44px;
-    border-radius: 6px;
+    border-radius: 8px;
     font-size: 0.875rem;
     font-weight: 500;
     display: inline-flex;
@@ -168,8 +168,10 @@
     border: 1px solid rgb(var(--forest));
   }
 
-  .btn-primary:hover:not(:disabled) {
-    opacity: 0.94;
+  @media (hover: hover) and (pointer: fine) {
+    .btn-primary:hover:not(:disabled) {
+      opacity: 0.94;
+    }
   }
 
   .btn-secondary {
@@ -179,12 +181,14 @@
     border: 1px solid rgb(var(--hairline));
   }
 
-  .btn-secondary:hover:not(:disabled) {
-    border-color: rgb(var(--forest));
-  }
+  @media (hover: hover) and (pointer: fine) {
+    .btn-secondary:hover:not(:disabled) {
+      border-color: rgb(var(--forest));
+    }
 
-  .dark .btn-secondary:hover:not(:disabled) {
-    border-color: rgb(var(--kiwi));
+    .dark .btn-secondary:hover:not(:disabled) {
+      border-color: rgb(var(--kiwi));
+    }
   }
 
   .btn-ghost {
@@ -194,16 +198,18 @@
     border: 1px solid transparent;
   }
 
-  .btn-ghost:hover:not(:disabled) {
-    border-color: rgb(var(--hairline));
-    background-color: rgb(var(--cream));
+  @media (hover: hover) and (pointer: fine) {
+    .btn-ghost:hover:not(:disabled) {
+      border-color: rgb(var(--hairline));
+      background-color: rgb(var(--cream));
+    }
   }
 
   .btn-primary:active:not(:disabled),
   .btn-secondary:active:not(:disabled),
   .btn-ghost:active:not(:disabled),
   .btn-press:active:not(:disabled) {
-    transform: scale(0.97);
+    transform: scale(0.96);
   }
 
   .btn-press {
@@ -228,7 +234,7 @@
     padding: 0.5rem 0.75rem;
     background-color: rgb(var(--cream));
     border: 1px solid rgb(var(--hairline));
-    border-radius: 6px;
+    border-radius: 8px;
     font-size: 0.875rem;
     color: rgb(var(--ink));
     transition: border-color 150ms ease;
@@ -253,7 +259,7 @@
   }
 
   /* Subtle Card Lift on Desktop Hover */
-  @media (min-width: 768px) {
+  @media (min-width: 768px) and (hover: hover) and (pointer: fine) {
     .card-lift {
       transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1), border-color 180ms ease;
     }
@@ -394,7 +400,7 @@
   to { opacity: 1; transform: scale(1); }
 }
 
-@media (min-width: 768px) {
+@media (min-width: 768px) and (hover: hover) and (pointer: fine) {
   .card-lift:hover .menu-food-image {
     transform: scale(1.035);
   }
@@ -428,9 +434,7 @@
   100% { opacity: 1; transform: scale(1); }
 }
 
-main > * {
-  animation: pageEnter 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
-}
+/* Route transitions are handled by RouteTransition so async list updates do not replay page motion. */
 
 .ui-reveal {
   animation: softReveal 260ms cubic-bezier(0.16, 1, 0.3, 1) both;
@@ -440,9 +444,7 @@ main > * {
   animation: successPop 280ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
-.card-lift {
-  will-change: transform;
-}
+/* Avoid permanently promoting every card to its own compositor layer. */
 
 .card-lift,
 .btn-primary,
@@ -478,6 +480,7 @@ button,
 a,
 [role="button"] {
   -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
 }
 
 input,
@@ -516,5 +519,56 @@ textarea:focus {
     will-change: auto;
     transform: none !important;
     box-shadow: none !important;
+  }
+}
+
+
+/* UI/UX Pro Max polish: consistent surfaces, clear focus and restrained motion. */
+:root {
+  --motion-fast: 140ms;
+  --motion-standard: 200ms;
+  --motion-enter: 260ms;
+  --radius-control: 8px;
+  --radius-surface: 12px;
+  --shadow-surface: 0 1px 2px rgb(var(--ink) / 0.035), 0 8px 24px rgb(var(--ink) / 0.035);
+}
+
+.btn-primary,
+.btn-secondary,
+.btn-ghost,
+.input-field {
+  border-radius: var(--radius-control);
+}
+
+:where(button, a, input, select, textarea, [role="button"]):focus-visible {
+  outline: 2px solid rgb(var(--forest));
+  outline-offset: 3px;
+}
+
+.dark :where(button, a, input, select, textarea, [role="button"]):focus-visible {
+  outline-color: rgb(var(--sunshine));
+}
+
+/* Shared page cards use one predictable surface treatment without changing layout. */
+main [class~="bg-card"][class~="border"][class~="border-hairline"] {
+  border-radius: var(--radius-surface);
+  box-shadow: var(--shadow-surface);
+}
+
+main [class~="bg-card"][class~="border"][class~="border-hairline"] img {
+  max-width: 100%;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .btn-primary:hover:not(:disabled),
+  .btn-secondary:hover:not(:disabled) {
+    transform: translateY(-1px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .btn-primary:hover:not(:disabled),
+  .btn-secondary:hover:not(:disabled) {
+    transform: none !important;
   }
 }
