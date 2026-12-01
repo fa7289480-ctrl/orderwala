@@ -71,7 +71,6 @@ export interface Restaurant {
   monthlyOrderCount?: number;
   monthlyOrderPeriod?: string;
   notificationSettings?: NotificationSettings;
-  paymentMethods?: PaymentMethodConfig[];
   featureOverrides?: Partial<PlanFeatureFlags>;
   createdAt?: unknown;
   updatedAt?: unknown;
