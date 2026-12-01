@@ -37,6 +37,7 @@ import {
   subscribePlanById,
   subscribeRestaurantById,
   subscribeRestaurantOrders,
+  subscribeRestaurantPaymentSettings,
   subscribeServiceRequests,
   subscribeTables,
   timestampToMillis,
@@ -51,6 +52,7 @@ import {
 import { DEFAULT_PAYMENT_METHODS } from '../types/models';
 import type {
   CashDrawerSession,
+  PaymentMethodConfig,
   DiningTable,
   LoyaltyAccount,
   MenuItem,
@@ -114,20 +116,21 @@ export const WaiterPage: React.FC<WaiterPageProps> = ({ mode = 'waiter' }) => {
   const [menuItems, setMenuItems] = useState<MenuItem[]>([]);
   const [cashDrawers, setCashDrawers] = useState<CashDrawerSession[]>([]);
   const [loyaltyAccounts, setLoyaltyAccounts] = useState<LoyaltyAccount[]>([]);
+  const [paymentMethods, setPaymentMethods] = useState<PaymentMethodConfig[]>(DEFAULT_PAYMENT_METHODS);
 
   const [soundOn, setSoundOn] = useState(true);
   const [nowMs, setNowMs] = useState(Date.now());
   const [showBillModal, setShowBillModal] = useState(false);
   const [directBillOrders, setDirectBillOrders] = useState<Order[] | null>(null);
   const [paymentMethod, setPaymentMethod] = useState<Exclude<PaymentMethod, 'unpaid'>>('cash');
-  const availablePaymentMethods = (restaurant?.paymentMethods || DEFAULT_PAYMENT_METHODS).filter((method) => method.enabled);
+  const availablePaymentMethods = paymentMethods.filter((method) => method.enabled);
   const selectedPaymentConfig = availablePaymentMethods.find((method) => method.id === paymentMethod) || availablePaymentMethods[0];
 
   useEffect(() => {
     if (availablePaymentMethods.length > 0 && !availablePaymentMethods.some((method) => method.id === paymentMethod)) {
       setPaymentMethod(availablePaymentMethods[0].id as Exclude<PaymentMethod, 'unpaid'>);
     }
-  }, [restaurant?.paymentMethods, paymentMethod]);
+  }, [paymentMethods, paymentMethod]);
   const [selectedLoyaltyId, setSelectedLoyaltyId] = useState('');
   const [loyaltyPointsRedeem, setLoyaltyPointsRedeem] = useState('');
   const [showManualOrderModal, setShowManualOrderModal] = useState(false);
@@ -203,6 +206,7 @@ export const WaiterPage: React.FC<WaiterPageProps> = ({ mode = 'waiter' }) => {
     const canReadDrawer =
       profile?.role === 'cashier' || profile?.role === 'owner' || profile?.role === 'super_admin';
     const u7 = canReadDrawer ? subscribeCashDrawers(selectedRestId, setCashDrawers) : () => {};
+    const u8 = subscribeRestaurantPaymentSettings(selectedRestId, setPaymentMethods);
     return () => {
       u1();
       u2();
@@ -211,6 +215,7 @@ export const WaiterPage: React.FC<WaiterPageProps> = ({ mode = 'waiter' }) => {
       u5();
       u6();
       u7();
+      u8();
     };
   }, [selectedRestId, soundOn, profile?.role]);
 
