@@ -3006,13 +3006,13 @@ export const AdminPage: React.FC = () => {
                         <ToggleSwitch checked={method.enabled} label="Enabled" onChange={(enabled) => {
                           const methods = [...paymentMethodsDraft];
                           methods[index] = { ...method, enabled };
-                          setSettingsDraft((p) => ({ ...p, paymentMethods: methods })); setSettingsDirty(true);
+                          setPaymentMethodsDraft(methods); setSettingsDirty(true);
                         }} />
                       </div>
                       {!method.isBuiltIn && (
                         <button type="button" aria-label={`Remove ${method.label}`} className="btn-ghost text-tomato mt-4" onClick={() => {
                           const methods = paymentMethodsDraft.filter((m) => m.id !== method.id);
-                          setSettingsDraft((p) => ({ ...p, paymentMethods: methods })); setSettingsDirty(true);
+                          setPaymentMethodsDraft(methods); setSettingsDirty(true);
                         }}><Trash2 className="w-4 h-4" /></button>
                       )}
                     </div>
@@ -3021,28 +3021,28 @@ export const AdminPage: React.FC = () => {
                         <select className="input-field" value={method.type} onChange={(e) => {
                           const methods = [...paymentMethodsDraft];
                           methods[index] = { ...method, type: e.target.value as 'cash' | 'digital' };
-                          setSettingsDraft((p) => ({ ...p, paymentMethods: methods })); setSettingsDirty(true);
+                          setPaymentMethodsDraft(methods); setSettingsDirty(true);
                         }}><option value="cash">Cash / physical</option><option value="digital">Online / digital</option></select>
                       </label>
                       <label className="text-[11px] text-muted space-y-1">Account title
                         <input className="input-field" value={method.accountTitle || ''} onChange={(e) => {
                           const methods = [...paymentMethodsDraft];
                           methods[index] = { ...method, accountTitle: e.target.value };
-                          setSettingsDraft((p) => ({ ...p, paymentMethods: methods })); setSettingsDirty(true);
+                          setPaymentMethodsDraft(methods); setSettingsDirty(true);
                         }} placeholder="Account holder name" />
                       </label>
                       <label className="text-[11px] text-muted space-y-1">Account / wallet number
                         <input className="input-field" value={method.accountNumber || ''} onChange={(e) => {
                           const methods = [...paymentMethodsDraft];
                           methods[index] = { ...method, accountNumber: e.target.value };
-                          setSettingsDraft((p) => ({ ...p, paymentMethods: methods })); setSettingsDirty(true);
+                          setPaymentMethodsDraft(methods); setSettingsDirty(true);
                         }} placeholder="03xx... / account number" />
                       </label>
                       <label className="text-[11px] text-muted space-y-1">IBAN (optional)
                         <input className="input-field" value={method.iban || ''} onChange={(e) => {
                           const methods = [...paymentMethodsDraft];
                           methods[index] = { ...method, iban: e.target.value };
-                          setSettingsDraft((p) => ({ ...p, paymentMethods: methods })); setSettingsDirty(true);
+                          setPaymentMethodsDraft(methods); setSettingsDirty(true);
                         }} placeholder="PK..." />
                       </label>
                     </div>
@@ -3050,14 +3050,14 @@ export const AdminPage: React.FC = () => {
                       <textarea className="input-field min-h-16" maxLength={240} value={method.instructions || ''} onChange={(e) => {
                         const methods = [...paymentMethodsDraft];
                         methods[index] = { ...method, instructions: e.target.value };
-                        setSettingsDraft((p) => ({ ...p, paymentMethods: methods })); setSettingsDirty(true);
+                        setPaymentMethodsDraft(methods); setSettingsDirty(true);
                       }} placeholder="Tell waiter what to verify..." />
                     </label>
                     {method.type === 'digital' && (
                       <ImageUploadField label={`${method.label} QR code`} preset="payment-qr" value={method.qrImageUrl || ''} hint="QR image is compressed before saving. Waiter can show it to the customer." onChange={(qrImageUrl) => {
                         const methods = [...paymentMethodsDraft];
                         methods[index] = { ...method, qrImageUrl };
-                        setSettingsDraft((p) => ({ ...p, paymentMethods: methods })); setSettingsDirty(true);
+                        setPaymentMethodsDraft(methods); setSettingsDirty(true);
                       }} />
                     )}
                   </div>
