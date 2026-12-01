@@ -1159,6 +1159,12 @@ export async function markOrdersPaidOnline(params: { orderIds: string[]; waiterU
       }
       const tableRef = doc(requireDb(), 'tables', firstOrder.tableId);
       const tableSnap = await tx.get(tableRef);
+      const firstOrder = snaps[0].data() as Order;
+      if (snaps.some((snap) => (snap.data() as Order).tableId !== firstOrder.tableId)) {
+        throw new Error('One bill can only contain orders from the same table.');
+      }
+      const tableRef = doc(requireDb(), 'tables', firstOrder.tableId);
+      const tableSnap = await tx.get(tableRef);
       for (const snap of snaps) {
         tx.update(snap.ref, {
           status: 'completed',
