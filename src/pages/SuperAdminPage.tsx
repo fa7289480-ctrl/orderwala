@@ -116,6 +116,15 @@ export const SuperAdminPage: React.FC = () => {
   const [payBusy, setPayBusy] = useState(false);
 
   useEffect(() => {
+    setShowCreateRest(false);
+    setEditingPlan(null);
+    setShowNewPlan(false);
+    setPayingSub(null);
+    setPayNote('');
+    setPlanDraft(emptyPlanDraft());
+  }, [location.pathname]);
+
+  useEffect(() => {
     const unsubs = [
       subscribeAllRestaurants((list) => {
         setRestaurants(list);
