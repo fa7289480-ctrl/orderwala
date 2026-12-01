@@ -1523,6 +1523,7 @@ export async function updateRestaurantSettings(
       | 'ratingsEnabled'
       | 'defaultLang'
       | 'allowWaiterDiscount'
+      | 'paymentMethods'
     >
   >
 ): Promise<void> {

@@ -3,11 +3,13 @@ import { MotionConfig } from 'motion/react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { ErrorBoundary } from './components/shared/ErrorBoundary';
 import { PageSkeleton } from './components/shared/PageSkeleton';
+import { ConfigErrorScreen } from './components/shared/ConfigErrorScreen';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { ThemeProvider } from './context/ThemeContext';
 import { ToastProvider, useToast } from './context/ToastContext';
 import { UnsavedChangesProvider } from './context/UnsavedChangesContext';
 import { PUBLIC_ROUTES, roleHomePath } from './lib/routes';
+import { isFirebaseConfigured } from './lib/firebase';
 import { LoginPage } from './pages/LoginPage';
 import type { UserRole } from './types/models';
 
@@ -84,6 +86,10 @@ const RoleGuard: React.FC<{ roles: UserRole[]; children: React.ReactNode }> = ({
 };
 
 export default function App() {
+  if (!isFirebaseConfigured) {
+    return <ConfigErrorScreen />;
+  }
+
   return (
     <MotionConfig reducedMotion="user">
       <ErrorBoundary>

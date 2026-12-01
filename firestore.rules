@@ -127,6 +127,56 @@ service cloud.firestore {
         && (!('showAds' in ov) || ov.showAds is bool);
     }
 
+    function isValidPaymentMethod(method) {
+      return method is map
+        && method.keys().hasAll(['id', 'label', 'type', 'enabled'])
+        && method.keys().hasOnly(['id', 'label', 'type', 'enabled', 'isBuiltIn', 'accountTitle', 'accountNumber', 'iban', 'instructions', 'qrImageUrl'])
+        && method.id is string && method.id.size() >= 1 && method.id.size() <= 48 && method.id.matches('^[a-zA-Z0-9_-]+$')
+        && method.label is string && method.label.size() >= 1 && method.label.size() <= 40
+        && method.type in ['cash', 'digital']
+        && method.enabled is bool
+        && (!('isBuiltIn' in method) || method.isBuiltIn is bool)
+        && (!('accountTitle' in method) || (method.accountTitle is string && method.accountTitle.size() <= 100))
+        && (!('accountNumber' in method) || (method.accountNumber is string && method.accountNumber.size() <= 100))
+        && (!('iban' in method) || (method.iban is string && method.iban.size() <= 100))
+        && (!('instructions' in method) || (method.instructions is string && method.instructions.size() <= 240))
+        && (!('qrImageUrl' in method) || isValidImageRef(method.qrImageUrl));
+    }
+
+    function isValidPaymentMethods(methods) {
+      return methods is list
+        && methods.size() >= 1
+        && methods.size() <= 20
+        && (methods.size() < 1 || isValidPaymentMethod(methods[0]))
+        && (methods.size() < 2 || isValidPaymentMethod(methods[1]))
+        && (methods.size() < 3 || isValidPaymentMethod(methods[2]))
+        && (methods.size() < 4 || isValidPaymentMethod(methods[3]))
+        && (methods.size() < 5 || isValidPaymentMethod(methods[4]))
+        && (methods.size() < 6 || isValidPaymentMethod(methods[5]))
+        && (methods.size() < 7 || isValidPaymentMethod(methods[6]))
+        && (methods.size() < 8 || isValidPaymentMethod(methods[7]))
+        && (methods.size() < 9 || isValidPaymentMethod(methods[8]))
+        && (methods.size() < 10 || isValidPaymentMethod(methods[9]))
+        && (methods.size() < 11 || isValidPaymentMethod(methods[10]))
+        && (methods.size() < 12 || isValidPaymentMethod(methods[11]))
+        && (methods.size() < 13 || isValidPaymentMethod(methods[12]))
+        && (methods.size() < 14 || isValidPaymentMethod(methods[13]))
+        && (methods.size() < 15 || isValidPaymentMethod(methods[14]))
+        && (methods.size() < 16 || isValidPaymentMethod(methods[15]))
+        && (methods.size() < 17 || isValidPaymentMethod(methods[16]))
+        && (methods.size() < 18 || isValidPaymentMethod(methods[17]))
+        && (methods.size() < 19 || isValidPaymentMethod(methods[18]))
+        && (methods.size() < 20 || isValidPaymentMethod(methods[19]));
+    }
+
+    function isValidRestaurantPaymentSettings(data) {
+      return data.keys().hasAll(['restaurantId', 'paymentMethods', 'updatedAt'])
+        && data.keys().hasOnly(['restaurantId', 'paymentMethods', 'updatedAt'])
+        && isValidId(data.restaurantId)
+        && isValidPaymentMethods(data.paymentMethods)
+        && data.updatedAt is timestamp;
+    }
+
     function isValidRestaurant(data) {
       return data.keys().hasAll([
           'name', 'slug', 'address', 'city', 'openingHours', 'currency',
@@ -252,10 +302,49 @@ service cloud.firestore {
         && item.qty is int && item.qty >= 1 && item.qty <= 99;
     }
 
+    function hasTrustedBasePrices(items, restaurantId) {
+      return items.size() >= 1
+        && items.size() <= 9
+        && get(/databases/$(database)/documents/menuItems/$(items[0].menuItemId)).data.restaurantId == restaurantId
+        && get(/databases/$(database)/documents/menuItems/$(items[0].menuItemId)).data.price == items[0].price
+        && (items.size() < 2 || (
+          get(/databases/$(database)/documents/menuItems/$(items[1].menuItemId)).data.restaurantId == restaurantId
+          && get(/databases/$(database)/documents/menuItems/$(items[1].menuItemId)).data.price == items[1].price
+        ))
+        && (items.size() < 3 || (
+          get(/databases/$(database)/documents/menuItems/$(items[2].menuItemId)).data.restaurantId == restaurantId
+          && get(/databases/$(database)/documents/menuItems/$(items[2].menuItemId)).data.price == items[2].price
+        ))
+        && (items.size() < 4 || (
+          get(/databases/$(database)/documents/menuItems/$(items[3].menuItemId)).data.restaurantId == restaurantId
+          && get(/databases/$(database)/documents/menuItems/$(items[3].menuItemId)).data.price == items[3].price
+        ))
+        && (items.size() < 5 || (
+          get(/databases/$(database)/documents/menuItems/$(items[4].menuItemId)).data.restaurantId == restaurantId
+          && get(/databases/$(database)/documents/menuItems/$(items[4].menuItemId)).data.price == items[4].price
+        ))
+        && (items.size() < 6 || (
+          get(/databases/$(database)/documents/menuItems/$(items[5].menuItemId)).data.restaurantId == restaurantId
+          && get(/databases/$(database)/documents/menuItems/$(items[5].menuItemId)).data.price == items[5].price
+        ))
+        && (items.size() < 7 || (
+          get(/databases/$(database)/documents/menuItems/$(items[6].menuItemId)).data.restaurantId == restaurantId
+          && get(/databases/$(database)/documents/menuItems/$(items[6].menuItemId)).data.price == items[6].price
+        ))
+        && (items.size() < 8 || (
+          get(/databases/$(database)/documents/menuItems/$(items[7].menuItemId)).data.restaurantId == restaurantId
+          && get(/databases/$(database)/documents/menuItems/$(items[7].menuItemId)).data.price == items[7].price
+        ))
+        && (items.size() < 9 || (
+          get(/databases/$(database)/documents/menuItems/$(items[8].menuItemId)).data.restaurantId == restaurantId
+          && get(/databases/$(database)/documents/menuItems/$(items[8].menuItemId)).data.price == items[8].price
+        ));
+    }
+
     function hasValidOrderItems(items) {
       return items is list
         && items.size() >= 1
-        && items.size() <= 20
+        && items.size() <= 9
         && isValidOrderItem(items[0])
         && (items.size() < 2 || isValidOrderItem(items[1]))
         && (items.size() < 3 || isValidOrderItem(items[2]))
@@ -275,7 +364,7 @@ service cloud.firestore {
         && (items.size() < 17 || isValidOrderItem(items[16]))
         && (items.size() < 18 || isValidOrderItem(items[17]))
         && (items.size() < 19 || isValidOrderItem(items[18]))
-        && (items.size() < 20 || isValidOrderItem(items[19]));
+        && (items.size() < 9 || isValidOrderItem(items[8]));
     }
 
     function isValidOrder(data) {
@@ -294,7 +383,7 @@ service cloud.firestore {
           'inventoryDeducted', 'refundStatus', 'refundAmount', 'refundReason',
           'refundedBy', 'refundedAt', 'loyaltyAccountId', 'loyaltyPointsEarned',
           'loyaltyPointsRedeemed', 'cancelledBy', 'cancelReason', 'rating',
-          'ratingComment', 'createdAt', 'updatedAt', 'receivedAt', 'preparingAt',
+          'ratingComment', 'paymentMethodLabel', 'paidByUid', 'paidByName', 'paymentVerifiedAt', 'createdAt', 'updatedAt', 'receivedAt', 'preparingAt',
           'readyAt', 'servedAt', 'completedAt', 'cancelledAt'
         ])
         && isValidId(data.restaurantId)
@@ -314,7 +403,7 @@ service cloud.firestore {
         && data.kitchenNote is string && data.kitchenNote.size() <= 250
         && data.status in ['received', 'preparing', 'ready', 'served', 'completed', 'cancelled']
         && data.paymentStatus in ['unpaid', 'paid']
-        && data.paymentMethod in ['unpaid', 'cash', 'card', 'jazzcash', 'easypaisa']
+        && (data.paymentMethod in ['unpaid', 'cash', 'card', 'jazzcash', 'easypaisa'] || (data.paymentMethod is string && data.paymentMethod.matches('^custom-[a-z0-9]+$')))
         && data.source in ['qr', 'waiter', 'pos']
         && (!('orderType' in data) || data.orderType in ['dine_in', 'takeaway', 'delivery'])
         && (!('customerName' in data) || (data.customerName is string && data.customerName.size() <= 100))
@@ -336,6 +425,10 @@ service cloud.firestore {
         && (!('cancelReason' in data) || (data.cancelReason is string && data.cancelReason.size() <= 200))
         && (!('rating' in data) || (data.rating is int && data.rating >= 0 && data.rating <= 5))
         && (!('ratingComment' in data) || (data.ratingComment is string && data.ratingComment.size() <= 300))
+        && (!('paymentMethodLabel' in data) || (data.paymentMethodLabel is string && data.paymentMethodLabel.size() >= 1 && data.paymentMethodLabel.size() <= 40))
+        && (!('paidByUid' in data) || (data.paidByUid is string && data.paidByUid.size() >= 1 && data.paidByUid.size() <= 128))
+        && (!('paidByName' in data) || (data.paidByName is string && data.paidByName.size() >= 1 && data.paidByName.size() <= 100))
+        && (!('paymentVerifiedAt' in data) || data.paymentVerifiedAt is timestamp)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp
         && (!('receivedAt' in data) || data.receivedAt == null || data.receivedAt is timestamp)
@@ -597,7 +690,7 @@ service cloud.firestore {
         && data.amount is number && data.amount > 0 && data.amount <= 10000000
         && data.type in ['partial', 'full']
         && data.reason is string && data.reason.size() >= 2 && data.reason.size() <= 200
-        && data.paymentMethod in ['unpaid', 'cash', 'card', 'jazzcash', 'easypaisa']
+        && (data.paymentMethod in ['unpaid', 'cash', 'card', 'jazzcash', 'easypaisa'] || (data.paymentMethod is string && data.paymentMethod.matches('^custom-[a-z0-9]+$')))
         && data.actorUid == request.auth.uid
         && data.actorName is string && data.actorName.size() >= 1 && data.actorName.size() <= 100
         && data.createdAt == request.time;
@@ -632,6 +725,26 @@ service cloud.firestore {
     // -------------------------------------------------------------------------
     // Collection Rules
     // -------------------------------------------------------------------------
+
+    // Private payment account settings: only owner, waiter, cashier and super admin can read.
+    match /restaurantPaymentSettings/{restaurantId} {
+      allow get: if isValidId(restaurantId)
+        && (isSuperAdmin() || isRestaurantRole(restaurantId, ['owner', 'waiter', 'cashier']));
+      allow list: if false;
+      allow create: if isValidId(restaurantId)
+        && isOwnerOf(restaurantId)
+        && isValidRestaurantPaymentSettings(incoming())
+        && incoming().restaurantId == restaurantId
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(restaurantId)
+        && isOwnerOf(restaurantId)
+        && isValidRestaurantPaymentSettings(incoming())
+        && existing().restaurantId == restaurantId
+        && incoming().restaurantId == existing().restaurantId
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['paymentMethods', 'updatedAt']);
+      allow delete: if false;
+    }
 
     // Restaurants: public storefront readable; owner updates allowed settings; super_admin full control
     match /restaurants/{restaurantId} {
@@ -839,6 +952,10 @@ service cloud.firestore {
                 && incoming().discount == 0
                 && (!('orderType' in incoming()) || incoming().orderType == 'dine_in')
                 && restaurantData(incoming().restaurantId).orderingEnabled == true
+                && incoming().items.size() <= 9
+                && hasTrustedBasePrices(incoming().items, incoming().restaurantId)
+                && incoming().tax == incoming().subtotal * restaurantData(incoming().restaurantId).taxRate / 100
+                && incoming().serviceCharge == incoming().subtotal * restaurantData(incoming().restaurantId).serviceChargePercent / 100
               )
               || (
                 incoming().source in ['waiter', 'pos']
@@ -917,12 +1034,16 @@ service cloud.firestore {
                 isRestaurantRole(existing().restaurantId, ['waiter', 'cashier'])
                 && existing().paymentStatus == 'unpaid'
                 && incoming().paymentStatus == 'paid'
-                && incoming().paymentMethod in ['cash', 'card', 'jazzcash', 'easypaisa']
+                && (incoming().paymentMethod in ['cash', 'card', 'jazzcash', 'easypaisa'] || (incoming().paymentMethod is string && incoming().paymentMethod.matches('^custom-[a-z0-9]+$')))
+                && incoming().paidByUid == request.auth.uid
+                && incoming().paidByName == userProfile().name
+                && incoming().paymentVerifiedAt == request.time
                 && incoming().status == 'completed'
                 && incoming().total == existing().total
                 && incoming().diff(existing()).affectedKeys().hasOnly([
                   'status', 'paymentStatus', 'paymentMethod', 'completedAt',
-                  'loyaltyAccountId', 'loyaltyPointsEarned', 'loyaltyPointsRedeemed', 'updatedAt'
+                  'loyaltyAccountId', 'loyaltyPointsEarned', 'loyaltyPointsRedeemed',
+                  'paymentMethodLabel', 'paidByUid', 'paidByName', 'paymentVerifiedAt', 'updatedAt'
                 ])
               )
               || (

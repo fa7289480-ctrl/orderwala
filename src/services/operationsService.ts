@@ -12,7 +12,7 @@ import {
   where,
   type Unsubscribe,
 } from 'firebase/firestore';
-import { auth, db } from '../lib/firebase';
+import { requireAuth, requireDb } from '../lib/firebase';
 import { handleFirestoreError, OperationType } from '../lib/firestoreError';
 import type {
   CashDrawerSession,
@@ -60,7 +60,7 @@ export function subscribeIngredients(
 ): Unsubscribe {
   const path = 'ingredients';
   return onSnapshot(
-    query(collection(db, path), where('restaurantId', '==', restaurantId)),
+    query(collection(requireDb(), path), where('restaurantId', '==', restaurantId)),
     (snap) => {
       const list = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Ingredient, 'id'>) }));
       list.sort((a, b) => a.name.localeCompare(b.name));
@@ -73,7 +73,7 @@ export function subscribeIngredients(
 export async function saveIngredient(
   item: Omit<Ingredient, 'id'> & { id?: string }
 ): Promise<string> {
-  const ref = item.id ? doc(db, 'ingredients', item.id) : doc(collection(db, 'ingredients'));
+  const ref = item.id ? doc(requireDb(), 'ingredients', item.id) : doc(collection(requireDb(), 'ingredients'));
   try {
     await setDoc(ref, {
       restaurantId: item.restaurantId,
@@ -93,7 +93,7 @@ export async function saveIngredient(
 
 export async function deleteIngredient(id: string): Promise<void> {
   try {
-    await deleteDoc(doc(db, 'ingredients', id));
+    await deleteDoc(doc(requireDb(), 'ingredients', id));
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, `ingredients/${id}`);
   }
@@ -105,7 +105,7 @@ export function subscribeSuppliers(
 ): Unsubscribe {
   const path = 'suppliers';
   return onSnapshot(
-    query(collection(db, path), where('restaurantId', '==', restaurantId)),
+    query(collection(requireDb(), path), where('restaurantId', '==', restaurantId)),
     (snap) => {
       const list = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Supplier, 'id'>) }));
       list.sort((a, b) => a.name.localeCompare(b.name));
@@ -118,7 +118,7 @@ export function subscribeSuppliers(
 export async function saveSupplier(
   supplier: Omit<Supplier, 'id'> & { id?: string }
 ): Promise<string> {
-  const ref = supplier.id ? doc(db, 'suppliers', supplier.id) : doc(collection(db, 'suppliers'));
+  const ref = supplier.id ? doc(requireDb(), 'suppliers', supplier.id) : doc(collection(requireDb(), 'suppliers'));
   try {
     await setDoc(ref, {
       restaurantId: supplier.restaurantId,
@@ -136,7 +136,7 @@ export async function saveSupplier(
 
 export async function deleteSupplier(id: string): Promise<void> {
   try {
-    await deleteDoc(doc(db, 'suppliers', id));
+    await deleteDoc(doc(requireDb(), 'suppliers', id));
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, `suppliers/${id}`);
   }
@@ -148,7 +148,7 @@ export function subscribePurchases(
 ): Unsubscribe {
   const path = 'purchases';
   return onSnapshot(
-    query(collection(db, path), where('restaurantId', '==', restaurantId)),
+    query(collection(requireDb(), path), where('restaurantId', '==', restaurantId)),
     (snap) => {
       const list = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<PurchaseRecord, 'id'>) }));
       list.sort((a, b) => toMs(b.createdAt) - toMs(a.createdAt));
@@ -168,18 +168,18 @@ export async function recordPurchaseStockIn(params: {
   invoiceRef?: string;
   actor: UserProfile;
 }): Promise<void> {
-  const uid = auth.currentUser?.uid;
+  const uid = requireAuth().currentUser?.uid;
   if (!uid) throw new Error('Authentication required.');
   if (params.qty <= 0 || params.unitCost < 0) {
     throw new Error('Purchase quantity must be positive.');
   }
 
-  const ingRef = doc(db, 'ingredients', params.ingredientId);
-  const purchaseRef = doc(collection(db, 'purchases'));
-  const moveRef = doc(collection(db, 'stockMovements'));
+  const ingRef = doc(requireDb(), 'ingredients', params.ingredientId);
+  const purchaseRef = doc(collection(requireDb(), 'purchases'));
+  const moveRef = doc(collection(requireDb(), 'stockMovements'));
 
   try {
-    await runTransaction(db, async (tx) => {
+    await runTransaction(requireDb(), async (tx) => {
       const ingSnap = await tx.get(ingRef);
       if (!ingSnap.exists()) throw new Error('Ingredient not found.');
       const ing = ingSnap.data() as Ingredient;
@@ -245,15 +245,15 @@ export async function adjustIngredientStock(params: {
   reason: string;
   actor: UserProfile;
 }): Promise<void> {
-  const uid = auth.currentUser?.uid;
+  const uid = requireAuth().currentUser?.uid;
   if (!uid) throw new Error('Authentication required.');
   if (!params.reason.trim()) throw new Error('Adjustment reason is required.');
 
-  const ingRef = doc(db, 'ingredients', params.ingredientId);
-  const moveRef = doc(collection(db, 'stockMovements'));
+  const ingRef = doc(requireDb(), 'ingredients', params.ingredientId);
+  const moveRef = doc(collection(requireDb(), 'stockMovements'));
 
   try {
-    await runTransaction(db, async (tx) => {
+    await runTransaction(requireDb(), async (tx) => {
       const ingSnap = await tx.get(ingRef);
       if (!ingSnap.exists()) throw new Error('Ingredient not found.');
       const ing = ingSnap.data() as Ingredient;
@@ -296,7 +296,7 @@ export function subscribeRecipes(
 ): Unsubscribe {
   const path = 'recipes';
   return onSnapshot(
-    query(collection(db, path), where('restaurantId', '==', restaurantId)),
+    query(collection(requireDb(), path), where('restaurantId', '==', restaurantId)),
     (snap) => {
       const list = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Recipe, 'id'>) }));
       list.sort((a, b) => a.menuItemName.localeCompare(b.menuItemName));
@@ -308,7 +308,7 @@ export function subscribeRecipes(
 
 export async function saveRecipe(recipe: Omit<Recipe, 'id'> & { id?: string }): Promise<string> {
   const deterministicId = sanitizeId(`${recipe.restaurantId}_${recipe.menuItemId}`);
-  const ref = doc(db, 'recipes', recipe.id || deterministicId);
+  const ref = doc(requireDb(), 'recipes', recipe.id || deterministicId);
   try {
     await setDoc(ref, {
       restaurantId: recipe.restaurantId,
@@ -325,7 +325,7 @@ export async function saveRecipe(recipe: Omit<Recipe, 'id'> & { id?: string }): 
 
 export async function deleteRecipe(id: string): Promise<void> {
   try {
-    await deleteDoc(doc(db, 'recipes', id));
+    await deleteDoc(doc(requireDb(), 'recipes', id));
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, `recipes/${id}`);
   }
@@ -337,7 +337,7 @@ export function subscribeStockMovements(
 ): Unsubscribe {
   const path = 'stockMovements';
   return onSnapshot(
-    query(collection(db, path), where('restaurantId', '==', restaurantId)),
+    query(collection(requireDb(), path), where('restaurantId', '==', restaurantId)),
     (snap) => {
       const list = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<StockMovement, 'id'>) }));
       list.sort((a, b) => toMs(b.createdAt) - toMs(a.createdAt));
@@ -357,7 +357,7 @@ export function subscribeReservations(
 ): Unsubscribe {
   const path = 'reservations';
   return onSnapshot(
-    query(collection(db, path), where('restaurantId', '==', restaurantId)),
+    query(collection(requireDb(), path), where('restaurantId', '==', restaurantId)),
     (snap) => {
       const list = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Reservation, 'id'>) }));
       list.sort((a, b) => a.dateTimeIso.localeCompare(b.dateTimeIso));
@@ -370,7 +370,7 @@ export function subscribeReservations(
 export async function saveReservation(
   item: Omit<Reservation, 'id'> & { id?: string }
 ): Promise<string> {
-  const ref = item.id ? doc(db, 'reservations', item.id) : doc(collection(db, 'reservations'));
+  const ref = item.id ? doc(requireDb(), 'reservations', item.id) : doc(collection(requireDb(), 'reservations'));
   try {
     await setDoc(ref, {
       restaurantId: item.restaurantId,
@@ -393,7 +393,7 @@ export async function saveReservation(
 
 export async function deleteReservation(id: string): Promise<void> {
   try {
-    await deleteDoc(doc(db, 'reservations', id));
+    await deleteDoc(doc(requireDb(), 'reservations', id));
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, `reservations/${id}`);
   }
@@ -409,7 +409,7 @@ export function subscribeDeliveryRiders(
 ): Unsubscribe {
   const path = 'deliveryRiders';
   return onSnapshot(
-    query(collection(db, path), where('restaurantId', '==', restaurantId)),
+    query(collection(requireDb(), path), where('restaurantId', '==', restaurantId)),
     (snap) => {
       const list = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<DeliveryRider, 'id'>) }));
       list.sort((a, b) => a.name.localeCompare(b.name));
@@ -422,7 +422,7 @@ export function subscribeDeliveryRiders(
 export async function saveDeliveryRider(
   rider: Omit<DeliveryRider, 'id'> & { id?: string }
 ): Promise<string> {
-  const ref = rider.id ? doc(db, 'deliveryRiders', rider.id) : doc(collection(db, 'deliveryRiders'));
+  const ref = rider.id ? doc(requireDb(), 'deliveryRiders', rider.id) : doc(collection(requireDb(), 'deliveryRiders'));
   try {
     await setDoc(ref, {
       restaurantId: rider.restaurantId,
@@ -440,7 +440,7 @@ export async function saveDeliveryRider(
 
 export async function updateRiderStatus(riderId: string, status: RiderStatus): Promise<void> {
   try {
-    await updateDoc(doc(db, 'deliveryRiders', riderId), { status });
+    await updateDoc(doc(requireDb(), 'deliveryRiders', riderId), { status });
   } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, `deliveryRiders/${riderId}`);
   }
@@ -448,7 +448,7 @@ export async function updateRiderStatus(riderId: string, status: RiderStatus): P
 
 export async function deleteDeliveryRider(id: string): Promise<void> {
   try {
-    await deleteDoc(doc(db, 'deliveryRiders', id));
+    await deleteDoc(doc(requireDb(), 'deliveryRiders', id));
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, `deliveryRiders/${id}`);
   }
@@ -459,9 +459,9 @@ export async function assignOrderRider(params: {
   riderId: string;
   riderName: string;
 }): Promise<void> {
-  const orderRef = doc(db, 'orders', params.orderId);
+  const orderRef = doc(requireDb(), 'orders', params.orderId);
   try {
-    await runTransaction(db, async (tx) => {
+    await runTransaction(requireDb(), async (tx) => {
       const snap = await tx.get(orderRef);
       if (!snap.exists()) throw new Error('Order not found.');
       const order = snap.data() as Order;
@@ -492,7 +492,7 @@ export function subscribeExpenses(
 ): Unsubscribe {
   const path = 'expenses';
   return onSnapshot(
-    query(collection(db, path), where('restaurantId', '==', restaurantId)),
+    query(collection(requireDb(), path), where('restaurantId', '==', restaurantId)),
     (snap) => {
       const list = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Expense, 'id'>) }));
       list.sort((a, b) => b.dateKey.localeCompare(a.dateKey));
@@ -505,7 +505,7 @@ export function subscribeExpenses(
 export async function saveExpense(
   expense: Omit<Expense, 'id'> & { id?: string }
 ): Promise<string> {
-  const ref = expense.id ? doc(db, 'expenses', expense.id) : doc(collection(db, 'expenses'));
+  const ref = expense.id ? doc(requireDb(), 'expenses', expense.id) : doc(collection(requireDb(), 'expenses'));
   try {
     await setDoc(ref, {
       restaurantId: expense.restaurantId,
@@ -525,7 +525,7 @@ export async function saveExpense(
 
 export async function deleteExpense(id: string): Promise<void> {
   try {
-    await deleteDoc(doc(db, 'expenses', id));
+    await deleteDoc(doc(requireDb(), 'expenses', id));
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, `expenses/${id}`);
   }
@@ -541,7 +541,7 @@ export function subscribeShifts(
 ): Unsubscribe {
   const path = 'shifts';
   return onSnapshot(
-    query(collection(db, path), where('restaurantId', '==', restaurantId)),
+    query(collection(requireDb(), path), where('restaurantId', '==', restaurantId)),
     (snap) => {
       const list = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<EmployeeShift, 'id'>) }));
       list.sort((a, b) => b.dateKey.localeCompare(a.dateKey) || a.startTime.localeCompare(b.startTime));
@@ -554,7 +554,7 @@ export function subscribeShifts(
 export async function saveShift(
   shift: Omit<EmployeeShift, 'id'> & { id?: string }
 ): Promise<string> {
-  const ref = shift.id ? doc(db, 'shifts', shift.id) : doc(collection(db, 'shifts'));
+  const ref = shift.id ? doc(requireDb(), 'shifts', shift.id) : doc(collection(requireDb(), 'shifts'));
   try {
     await setDoc(ref, {
       restaurantId: shift.restaurantId,
@@ -578,7 +578,7 @@ export async function clockShiftAttendance(
   nextStatus: ShiftStatus
 ): Promise<void> {
   try {
-    await updateDoc(doc(db, 'shifts', shiftId), {
+    await updateDoc(doc(requireDb(), 'shifts', shiftId), {
       status: nextStatus,
       ...(nextStatus === 'clocked_in' ? { clockedInAt: serverTimestamp() } : {}),
       ...(nextStatus === 'clocked_out' ? { clockedOutAt: serverTimestamp() } : {}),
@@ -590,7 +590,7 @@ export async function clockShiftAttendance(
 
 export async function deleteShift(id: string): Promise<void> {
   try {
-    await deleteDoc(doc(db, 'shifts', id));
+    await deleteDoc(doc(requireDb(), 'shifts', id));
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, `shifts/${id}`);
   }
@@ -606,7 +606,7 @@ export function subscribeCashDrawers(
 ): Unsubscribe {
   const path = 'cashDrawers';
   return onSnapshot(
-    query(collection(db, path), where('restaurantId', '==', restaurantId)),
+    query(collection(requireDb(), path), where('restaurantId', '==', restaurantId)),
     (snap) => {
       const list = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<CashDrawerSession, 'id'>) }));
       list.sort((a, b) => toMs(b.openedAt) - toMs(a.openedAt));
@@ -622,12 +622,12 @@ export async function openCashDrawer(params: {
   actor: UserProfile;
 }): Promise<string> {
   const existingSnap = await getDocs(
-    query(collection(db, 'cashDrawers'), where('restaurantId', '==', params.restaurantId))
+    query(collection(requireDb(), 'cashDrawers'), where('restaurantId', '==', params.restaurantId))
   );
   if (existingSnap.docs.some((d) => d.data().status === 'open')) {
     throw new Error('A cash drawer session is already open. Close it before opening a new one.');
   }
-  const ref = doc(collection(db, 'cashDrawers'));
+  const ref = doc(collection(requireDb(), 'cashDrawers'));
   const safeOpening = Math.max(0, Math.round(params.openingCash));
   try {
     await setDoc(ref, {
@@ -651,9 +651,9 @@ export async function closeCashDrawer(params: {
   closingCashActual: number;
   notes?: string;
 }): Promise<void> {
-  const drawerRef = doc(db, 'cashDrawers', params.drawerId);
+  const drawerRef = doc(requireDb(), 'cashDrawers', params.drawerId);
   try {
-    await runTransaction(db, async (tx) => {
+    await runTransaction(requireDb(), async (tx) => {
       const snap = await tx.get(drawerRef);
       if (!snap.exists()) throw new Error('Cash drawer session not found.');
       const d = snap.data() as CashDrawerSession;
@@ -683,7 +683,7 @@ export function subscribeLoyaltyAccounts(
 ): Unsubscribe {
   const path = 'loyaltyAccounts';
   return onSnapshot(
-    query(collection(db, path), where('restaurantId', '==', restaurantId)),
+    query(collection(requireDb(), path), where('restaurantId', '==', restaurantId)),
     (snap) => {
       const list = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<LoyaltyAccount, 'id'>) }));
       list.sort((a, b) => b.points - a.points);
@@ -702,10 +702,10 @@ export async function upsertLoyaltyAccount(params: {
   const cleanPhone = params.phone.trim().replace(/[^0-9+]/g, '');
   if (cleanPhone.length < 5) throw new Error('Enter a valid customer phone number.');
   const accountId = sanitizeId(`${params.restaurantId}_${cleanPhone}`);
-  const ref = doc(db, 'loyaltyAccounts', accountId);
+  const ref = doc(requireDb(), 'loyaltyAccounts', accountId);
 
   try {
-    await runTransaction(db, async (tx) => {
+    await runTransaction(requireDb(), async (tx) => {
       const snap = await tx.get(ref);
       if (snap.exists()) {
         const current = snap.data() as LoyaltyAccount;
@@ -744,7 +744,7 @@ export function subscribeRefunds(
 ): Unsubscribe {
   const path = 'refunds';
   return onSnapshot(
-    query(collection(db, path), where('restaurantId', '==', restaurantId)),
+    query(collection(requireDb(), path), where('restaurantId', '==', restaurantId)),
     (snap) => {
       const list = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<RefundRecord, 'id'>) }));
       list.sort((a, b) => toMs(b.createdAt) - toMs(a.createdAt));
@@ -760,18 +760,18 @@ export async function processOrderRefund(params: {
   reason: string;
   actor: UserProfile;
 }): Promise<void> {
-  const uid = auth.currentUser?.uid;
+  const uid = requireAuth().currentUser?.uid;
   if (!uid) throw new Error('Authentication required.');
   if (params.reason.trim().length < 2) {
     throw new Error('Please provide a refund reason.');
   }
 
-  const orderRef = doc(db, 'orders', params.orderId);
-  const refundRef = doc(collection(db, 'refunds'));
-  const auditRef = doc(collection(db, 'auditLog'));
+  const orderRef = doc(requireDb(), 'orders', params.orderId);
+  const refundRef = doc(collection(requireDb(), 'refunds'));
+  const auditRef = doc(collection(requireDb(), 'auditLog'));
 
   try {
-    await runTransaction(db, async (tx) => {
+    await runTransaction(requireDb(), async (tx) => {
       const orderSnap = await tx.get(orderRef);
       if (!orderSnap.exists()) throw new Error('Order not found.');
       const order = orderSnap.data() as Order;
@@ -838,7 +838,7 @@ export async function updateNotificationSettings(
   settings: NotificationSettings
 ): Promise<void> {
   try {
-    await updateDoc(doc(db, 'restaurants', restaurantId), {
+    await updateDoc(doc(requireDb(), 'restaurants', restaurantId), {
       notificationSettings: {
         whatsappBusinessNumber: (settings.whatsappBusinessNumber || '').trim().slice(0, 30),
         webhookUrl: (settings.webhookUrl || '').trim().slice(0, 300),

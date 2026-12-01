@@ -1,12 +1,20 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { ExternalLink, Mail, MessageCircle, ShieldCheck } from 'lucide-react';
+import { ExternalLink, Mail, ShieldCheck } from 'lucide-react';
 import { PublicShell, usePublicLanguage } from '../components/layout/PublicShell';
 import { PUBLIC_ROUTES } from '../lib/routes';
 
-const CONTACT_EMAIL = 'fazianali793@gmail.com';
+const CONTACT_EMAIL = 'fa7289480@gmail.com';
 const WHATSAPP_NUMBER_DISPLAY = '+92 334 9851756';
 const WHATSAPP_URL = 'https://wa.me/923349851756?text=Assalam-o-Alaikum%2C%20I%20would%20like%20to%20learn%20about%20OrderWala%20for%20my%20restaurant.';
+
+const WhatsAppIcon: React.FC<{ className?: string }> = ({ className }) => (
+  <svg viewBox="0 0 32 32" className={className} aria-hidden="true">
+    <circle cx="16" cy="16" r="15" fill="#25D366" />
+    <path fill="#fff" d="M23.2 18.5c-.3-.2-1.8-.9-2.1-1s-.5-.2-.7.2-.8 1-1 1.2-.4.2-.7 0a8.6 8.6 0 0 1-2.5-1.5 9.4 9.4 0 0 1-1.7-2.1c-.2-.3 0-.5.1-.6l.5-.6c.2-.2.2-.4.3-.5s0-.3 0-.5-.7-1.7-1-2.3c-.2-.6-.5-.5-.7-.5h-.6c-.2 0-.5.1-.8.4s-1 1-1 2.3 1 2.7 1.2 2.9a11.7 11.7 0 0 0 4.5 4.2c.6.3 1.1.5 1.5.6.6.2 1.2.2 1.7.1.5-.1 1.8-.7 2.1-1.4s.3-1.2.2-1.4-.3-.2-.5-.3Z"/>
+    <path fill="#fff" d="M16 2.8A13.2 13.2 0 0 0 4.5 22.4L2.8 29.2l7-1.8A13.2 13.2 0 1 0 16 2.8Zm0 24a10.8 10.8 0 0 1-5.5-1.5l-.4-.2-4.1 1.1 1.1-4-.3-.4A10.8 10.8 0 1 1 16 26.8Z"/>
+  </svg>
+);
 
 export const ContactPage: React.FC = () => {
   const [lang, toggleLang] = usePublicLanguage();
@@ -54,7 +62,7 @@ export const ContactPage: React.FC = () => {
           <article className="h-full bg-card border border-hairline rounded-[6px] p-6 flex flex-col justify-between gap-4">
             <div className="space-y-2">
               <div className="flex items-center gap-2 text-xs font-semibold text-carrot">
-                <MessageCircle className="w-4 h-4 shrink-0" />
+                <WhatsAppIcon className="w-4 h-4 shrink-0" />
                 <span>{isUr ? 'واٹس ایپ ڈیمو اور سیلز' : 'WhatsApp Onboarding'}</span>
               </div>
               <h2 className="font-display text-xl font-semibold text-ink tabular-nums">

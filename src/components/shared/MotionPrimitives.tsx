@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 
 export const EASE_OUT = [0.16, 1, 0.3, 1] as const;
@@ -117,18 +118,32 @@ export const BottomSheetModal: React.FC<BottomSheetModalProps> = ({
       if (e.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', handleKey);
-    return () => window.removeEventListener('keydown', handleKey);
+    // Lock body scroll while any modal is open so background does not shift.
+    const prevOverflow = document.body.style.overflow;
+    const prevPaddingRight = document.body.style.paddingRight;
+    const scrollbarGap = window.innerWidth - document.documentElement.clientWidth;
+    document.body.style.overflow = 'hidden';
+    if (scrollbarGap > 0) {
+      document.body.style.paddingRight = `${scrollbarGap}px`;
+    }
+    return () => {
+      window.removeEventListener('keydown', handleKey);
+      document.body.style.overflow = prevOverflow;
+      document.body.style.paddingRight = prevPaddingRight;
+    };
   }, [open, onClose]);
 
-  return (
-    <AnimatePresence>
+  if (typeof document === 'undefined') return null;
+
+  return createPortal(
+    <AnimatePresence initial={false}>
       {open && (
         <motion.div
           initial={reduced ? false : { opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={reduced ? undefined : { opacity: 0 }}
           transition={{ duration: reduced ? 0 : 0.18 }}
-          className={`fixed inset-0 z-50 bg-black/50 flex items-end sm:items-center justify-center p-0 sm:p-4 ${
+          className={`fixed inset-0 z-50 overflow-y-auto bg-black/50 flex items-start justify-center p-4 ${
             isPrintSheet ? '' : 'no-print'
           }`}
           onClick={onClose}
@@ -138,34 +153,21 @@ export const BottomSheetModal: React.FC<BottomSheetModalProps> = ({
             aria-modal="true"
             aria-label={ariaLabel}
             aria-labelledby={ariaLabelledBy}
-            initial={reduced ? false : { opacity: 0, y: 28, scale: 0.98 }}
+            initial={reduced ? false : { opacity: 0, y: 16, scale: 0.98 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={reduced ? undefined : { opacity: 0, y: 24, scale: 0.98 }}
+            exit={reduced ? undefined : { opacity: 0, y: 12, scale: 0.98 }}
             transition={{ duration: reduced ? 0 : 0.22, ease: EASE_OUT }}
-            drag={reduced ? false : 'y'}
-            dragConstraints={{ top: 0, bottom: 0 }}
-            dragElastic={{ top: 0, bottom: 0.35 }}
-            onDragEnd={(_, info) => {
-              if (info.offset.y > 90 || info.velocity.y > 400) {
-                onClose();
-              }
-            }}
-            className={`bg-card border border-hairline rounded-t-[14px] sm:rounded-[6px] w-full ${maxWidthClass} max-h-[90dvh] flex flex-col overflow-hidden ${
+            className={`bg-card border border-hairline rounded-[6px] w-full ${maxWidthClass} my-8 max-h-[90vh] overflow-y-auto ${
               isPrintSheet ? 'print-sheet' : ''
             } ${className}`}
             onClick={(e) => e.stopPropagation()}
           >
-            <div
-              className="sm:hidden pt-2 pb-1 flex justify-center shrink-0 cursor-grab active:cursor-grabbing no-print"
-              aria-hidden="true"
-            >
-              <span className="w-10 h-1 bg-hairline rounded-full" />
-            </div>
             {children}
           </motion.div>
         </motion.div>
       )}
-    </AnimatePresence>
+    </AnimatePresence>,
+    document.body
   );
 };
 

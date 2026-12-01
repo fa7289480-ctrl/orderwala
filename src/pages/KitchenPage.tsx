@@ -25,7 +25,6 @@ import {
   timestampToMillis,
   toggleMenuItemAvailability,
 } from '../services/firestoreService';
-import { DEMO_RESTAURANT_ID } from '../services/seedService';
 import type { Category, MenuItem, Order, Plan, Restaurant } from '../types/models';
 
 function playKitchenBell() {
@@ -55,7 +54,7 @@ export const KitchenPage: React.FC = () => {
   const { profile } = useAuth();
   const reduced = useReducedMotion();
   const [selectedRestId, setSelectedRestId] = useState<string>(
-    profile?.restaurantId || DEMO_RESTAURANT_ID
+    profile?.restaurantId || ''
   );
   const [restaurants, setRestaurants] = useState<Restaurant[]>([]);
   const [restaurant, setRestaurant] = useState<Restaurant | null>(null);
