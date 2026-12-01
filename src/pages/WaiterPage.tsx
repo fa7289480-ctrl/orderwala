@@ -122,6 +122,12 @@ export const WaiterPage: React.FC<WaiterPageProps> = ({ mode = 'waiter' }) => {
   const [paymentMethod, setPaymentMethod] = useState<Exclude<PaymentMethod, 'unpaid'>>('cash');
   const availablePaymentMethods = (restaurant?.paymentMethods || DEFAULT_PAYMENT_METHODS).filter((method) => method.enabled);
   const selectedPaymentConfig = availablePaymentMethods.find((method) => method.id === paymentMethod) || availablePaymentMethods[0];
+
+  useEffect(() => {
+    if (availablePaymentMethods.length > 0 && !availablePaymentMethods.some((method) => method.id === paymentMethod)) {
+      setPaymentMethod(availablePaymentMethods[0].id as Exclude<PaymentMethod, 'unpaid'>);
+    }
+  }, [restaurant?.paymentMethods, paymentMethod]);
   const [selectedLoyaltyId, setSelectedLoyaltyId] = useState('');
   const [loyaltyPointsRedeem, setLoyaltyPointsRedeem] = useState('');
   const [showManualOrderModal, setShowManualOrderModal] = useState(false);
@@ -1508,7 +1514,7 @@ export const WaiterPage: React.FC<WaiterPageProps> = ({ mode = 'waiter' }) => {
               <div className="grid grid-cols-2 gap-2">
                 {availablePaymentMethods.map((m) => (
                   <button
-                    key={m}
+                    key={m.id}
                     type="button"
                     onClick={() => setPaymentMethod(m.id as Exclude<PaymentMethod, 'unpaid'>)}
                     className={
