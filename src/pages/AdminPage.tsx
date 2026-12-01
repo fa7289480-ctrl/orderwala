@@ -727,7 +727,7 @@ export const AdminPage: React.FC = () => {
     const rows = rangedOrders
       .map(
         (o) =>
-          `${o.orderNumber},${o.tableLabel},${o.status},${o.paymentMethod},${o.subtotal},${o.tax},${o.discount},${o.total}`
+          `${o.orderNumber},${o.tableLabel},${o.status},${o.paymentMethodLabel || o.paymentMethod},${o.subtotal},${o.tax},${o.discount},${o.total}`
       )
       .join('\n');
     const blob = new Blob([header + rows], { type: 'text/csv;charset=utf-8;' });
@@ -1357,7 +1357,7 @@ export const AdminPage: React.FC = () => {
                         #{o.orderNumber} · {o.tableLabel} {o.orderType && o.orderType !== 'dine_in' ? `(${o.orderType})` : ''}
                       </div>
                       <div className="text-xs text-muted capitalize">
-                        {o.status} · {o.paymentStatus} ({o.paymentMethod})
+                        {o.status} · {o.paymentStatus} ({o.paymentMethodLabel || o.paymentMethod})
                         {o.refundStatus && o.refundStatus !== 'none' ? ` · Refunded ${formatRs(o.refundAmount || 0)}` : ''}
                       </div>
                     </div>
@@ -1436,7 +1436,7 @@ export const AdminPage: React.FC = () => {
                         {o.refundStatus && o.refundStatus !== 'none' ? ` · refunded` : ''}
                       </td>
                       <td className="py-2 pe-4 text-xs capitalize">
-                        {o.paymentStatus} ({o.paymentMethod})
+                        {o.paymentStatus} ({o.paymentMethodLabel || o.paymentMethod})
                       </td>
                       <td className="py-2 pe-4 text-end tabular-nums font-medium">
                         {formatRs(o.total)}
@@ -2702,19 +2702,21 @@ export const AdminPage: React.FC = () => {
               </div>
               <div className="bg-card border border-hairline rounded-[6px] p-4 text-xs space-y-1 flex flex-col justify-between">
                 <div className="text-muted">Payment Split</div>
-                <div className="flex justify-between tabular-nums">
-                  <span>Cash:</span>
-                  <span>{formatRs(reportSummary.split.cash)}</span>
-                </div>
-                <div className="flex justify-between tabular-nums">
-                  <span>Card / Mobile:</span>
-                  <span>
-                    {formatRs(
-                      reportSummary.split.card +
-                        reportSummary.split.jazzcash +
-                        reportSummary.split.easypaisa
-                    )}
-                  </span>
+                <div className="max-h-28 overflow-y-auto space-y-1">
+                  {(restaurant?.paymentMethods || DEFAULT_PAYMENT_METHODS).map((method) => (
+                    <div key={method.id} className="flex justify-between gap-2 tabular-nums">
+                      <span className="truncate">{method.label}:</span>
+                      <span className="shrink-0">{formatRs(reportSummary.split[method.id] || 0)}</span>
+                    </div>
+                  ))}
+                  {Object.keys(reportSummary.split)
+                    .filter((id) => !(restaurant?.paymentMethods || DEFAULT_PAYMENT_METHODS).some((method) => method.id === id) && id !== 'unpaid')
+                    .map((id) => (
+                      <div key={id} className="flex justify-between gap-2 tabular-nums">
+                        <span className="truncate capitalize">{id} (legacy):</span>
+                        <span className="shrink-0">{formatRs(reportSummary.split[id])}</span>
+                      </div>
+                    ))}
                 </div>
               </div>
             </section>
