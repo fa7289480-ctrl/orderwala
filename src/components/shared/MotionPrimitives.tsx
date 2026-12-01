@@ -1,4 +1,5 @@
-import React, { createPortal, useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 
 export const EASE_OUT = [0.16, 1, 0.3, 1] as const;
