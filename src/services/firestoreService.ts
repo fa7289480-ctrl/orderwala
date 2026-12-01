@@ -1463,7 +1463,11 @@ export async function updateRestaurantSettings(
   const cleanUpdates = { ...updates };
   if ('paymentMethods' in cleanUpdates) {
     const methods = (cleanUpdates.paymentMethods || []) as PaymentMethodConfig[];
+    if (methods.length < 1) throw new Error('Keep at least one payment method enabled.');
+    if (!methods.some((method) => method.enabled)) throw new Error('Enable at least one payment method.');
     if (methods.length > 20) throw new Error('You can configure up to 20 payment methods.');
+    const totalQrChars = methods.reduce((sum, method) => sum + (method.qrImageUrl || '').length, 0);
+    if (totalQrChars > 400000) throw new Error('Combined payment QR images are too large. Use smaller QR images.');
     const ids = new Set<string>();
     cleanUpdates.paymentMethods = methods.map((method) => {
       const id = String(method.id || '').trim().toLowerCase().replace(/[^a-z0-9_-]/g, '-').slice(0, 48);
