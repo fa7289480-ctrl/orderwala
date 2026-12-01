@@ -1044,6 +1044,7 @@ export async function closeTableAndPay(params: {
   ordersToClose: Order[];
   paymentMethod: Exclude<PaymentMethod, 'unpaid'>;
   paymentMethodLabel?: string;
+  paymentMethodType?: 'cash' | 'digital';
   paidBy?: { uid: string; name: string };
   loyaltyAccountId?: string;
   pointsRedeemed?: number;
@@ -1054,7 +1055,7 @@ export async function closeTableAndPay(params: {
     ? doc(requireDb(), 'loyaltyAccounts', params.loyaltyAccountId)
     : null;
   const drawerRef =
-    params.paymentMethod === 'cash' && params.openDrawerId
+    (params.paymentMethodType === 'cash' || params.paymentMethod === 'cash') && params.openDrawerId
       ? doc(requireDb(), 'cashDrawers', params.openDrawerId)
       : null;
 
