@@ -107,7 +107,7 @@ export const ImageUploadField: React.FC<ImageUploadFieldProps> = ({
                 : trimmedValue
                 ? preset === 'logo'
                   ? 'Change logo'
-                  : 'Change photo'
+                  : preset === 'payment-qr' ? 'Change QR code' : 'Change photo'
                  : preset === 'logo'
                 ? 'Upload logo'
                 : preset === 'payment-qr' ? 'Upload QR code' : 'Upload photo'}
