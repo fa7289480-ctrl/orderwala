@@ -1153,6 +1153,12 @@ export async function markOrdersPaidOnline(params: { orderIds: string[]; waiterU
           throw new Error('Bill changed or belongs to another restaurant. Refresh and try again.');
         }
       }
+      const firstOrder = snaps[0].data() as Order;
+      if (snaps.some((snap) => (snap.data() as Order).tableId !== firstOrder.tableId)) {
+        throw new Error('One bill can only contain orders from the same table.');
+      }
+      const tableRef = doc(requireDb(), 'tables', firstOrder.tableId);
+      const tableSnap = await tx.get(tableRef);
       for (const snap of snaps) {
         tx.update(snap.ref, {
           status: 'completed',
@@ -1163,6 +1169,9 @@ export async function markOrdersPaidOnline(params: { orderIds: string[]; waiterU
           completedAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
+      }
+      if (tableSnap.exists()) {
+        tx.update(tableRef, { status: 'free', guests: 0, seatedAt: null, activeSessionId: '' });
       }
     });
   } catch (err) {
