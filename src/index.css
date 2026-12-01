@@ -572,3 +572,45 @@ main [class~="bg-card"][class~="border"][class~="border-hairline"] img {
     transform: none !important;
   }
 }
+
+
+/* Fine-grain interface polish: readable wrapping, clear keyboard focus, native-feeling taps. */
+@layer base {
+  html {
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  p,
+  li,
+  dd {
+    text-wrap: pretty;
+  }
+
+  a:focus-visible,
+  [role="button"]:focus-visible {
+    outline: 2px solid rgb(var(--forest));
+    outline-offset: 3px;
+    border-radius: 4px;
+  }
+
+  .dark a:focus-visible,
+  .dark [role="button"]:focus-visible {
+    outline-color: rgb(var(--sunshine));
+  }
+}
+
+/* Keep product photography crisp without introducing a second visual border system. */
+.menu-food-image {
+  outline: 1px solid rgb(0 0 0 / 0.10);
+  outline-offset: -1px;
+}
+
+.dark .menu-food-image {
+  outline-color: rgb(255 255 255 / 0.10);
+}
+
+/* Respect device safe areas for fixed customer/staff navigation surfaces. */
+.safe-area-bottom {
+  padding-bottom: env(safe-area-inset-bottom);
+}
