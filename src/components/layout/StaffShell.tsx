@@ -332,7 +332,7 @@ export const StaffShell: React.FC<StaffShellProps> = ({
   const displayRestName =
     profile?.role === 'super_admin'
       ? PLATFORM_NAME
-      : restaurantName || 'Restaurant';
+      : restaurantName?.trim() || PLATFORM_NAME;
 
   // Phone bottom nav: max 5 items; if >5 items, show first 4 + "More"
   const hasMoreMenu = navItems.length > 5;
@@ -360,8 +360,8 @@ export const StaffShell: React.FC<StaffShellProps> = ({
             title={displayRestName}
             tagline={
               profile
-                ? `${profile.name} · ${profile.role.replace('_', ' ')}`
-                : 'Restaurant operations platform'
+                ? `${profile.name?.trim() || 'Platform'} · ${profile.role.replace('_', ' ')}`
+                : 'Platform · super admin'
             }
             logoUrl={profile?.role === 'super_admin' ? undefined : logoUrl}
           />
