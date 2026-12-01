@@ -2197,7 +2197,7 @@ service cloud.firestore {
                 && existing().paymentStatus == 'unpaid'
                 && incoming().paymentStatus == 'paid'
                 && incoming().paymentMethod in ['cash', 'card', 'jazzcash', 'easypaisa', 'online']
-                && (incoming().paymentMethod != 'online' || (incoming().paidAt == request.time && incoming().paidBy == request.auth.uid))
+                && (incoming().paymentMethod != 'online' || (isRestaurantRole(existing().restaurantId, ['waiter', 'owner']) && incoming().paidAt == request.time && incoming().paidBy == request.auth.uid))
                 && incoming().status == 'completed'
                 && incoming().total == existing().total
                 && incoming().diff(existing()).affectedKeys().hasOnly([
