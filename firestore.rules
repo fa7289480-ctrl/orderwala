@@ -1289,6 +1289,29 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
+
+    // Restaurant payment QR settings: tenant-scoped owner write, staff read only.
+    match /restaurants/{restaurantId}/settings/{settingId} {
+      allow get, list: if settingId == 'payment' && isStaffOf(restaurantId);
+      allow create, update: if settingId == 'payment'
+        && isRestaurantRole(restaurantId, ['owner'])
+        && incoming().restaurantId == restaurantId
+        && incoming().keys().hasOnly(['restaurantId', 'qrs', 'updatedAt'])
+        && incoming().qrs is list
+        && incoming().qrs.size() <= 3
+        && incoming().updatedAt == request.time
+        && incoming().qrs.size() < 1 || (
+          settingId == 'payment'
+          && isRestaurantRole(restaurantId, ['owner'])
+          && incoming().restaurantId == restaurantId
+          && incoming().keys().hasOnly(['restaurantId', 'qrs', 'updatedAt'])
+          && incoming().qrs is list
+          && incoming().qrs.size() <= 3
+          && incoming().updatedAt == request.time
+        );
+      allow delete: if settingId == 'payment' && isRestaurantRole(restaurantId, ['owner']);
+    }
+
     // Platform Brand Ads (Free Plan Sponsor Banners)
     match /brandAds/{adId} {
       allow get: if isValidId(adId);
