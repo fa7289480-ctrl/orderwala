@@ -566,7 +566,7 @@ export const WaiterPage: React.FC<WaiterPageProps> = ({ mode = 'waiter' }) => {
       await closeTableAndPay({
         table: syntheticTable,
         ordersToClose: settledOrders,
-        paymentMethod,
+        paymentMethod: (selectedPaymentConfig?.id || paymentMethod) as Exclude<PaymentMethod, 'unpaid'>,
         paymentMethodLabel: selectedPaymentConfig?.label || paymentMethod,
         paymentMethodType: selectedPaymentConfig?.type,
         paidBy: profile ? { uid: profile.uid, name: profile.name } : undefined,
@@ -578,7 +578,7 @@ export const WaiterPage: React.FC<WaiterPageProps> = ({ mode = 'waiter' }) => {
       setDirectBillOrders(null);
       setSelectedLoyaltyId('');
       setLoyaltyPointsRedeem('');
-      showToast(`${billTargetLabel} marked paid (${paymentMethod}) and closed.`, 'success');
+      showToast(`${billTargetLabel} marked paid (${selectedPaymentConfig?.label || paymentMethod}) and closed.`, 'success');
       if (routeTableId && !directBillOrders) navigate(baseTablesPath);
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Unable to settle payment.', 'error');
