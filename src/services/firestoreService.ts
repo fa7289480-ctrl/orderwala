@@ -33,6 +33,7 @@ import { STORAGE_KEYS } from '../lib/mock';
 import { defaultPaymentProvider } from '../lib/paymentProvider';
 import { isValidImageUrlInput, MAX_IMAGE_STRING_LENGTH } from '../lib/imageUpload';
 import { buildTableQrUrl, matchTableByLabel } from '../lib/qrUrl';
+import { DEFAULT_PAYMENT_METHODS } from '../types/models';
 import type {
   AuditLog,
   BillingCycle,
@@ -50,6 +51,7 @@ import type {
   OrderStatus,
   OrderType,
   PaymentMethod,
+  PaymentMethodConfig,
   Plan,
   PlanFeatureFlags,
   Recipe,
@@ -129,6 +131,24 @@ export function subscribeRestaurantById(
         return;
       }
       cb({ id: snap.id, ...(snap.data() as Omit<Restaurant, 'id'>) });
+    },
+    (err) => {
+      if (isTransientFirestoreOfflineError(err)) return;
+      handleFirestoreError(err, OperationType.GET, path);
+    }
+  );
+}
+
+export function subscribeRestaurantPaymentSettings(
+  restaurantId: string,
+  cb: (methods: PaymentMethodConfig[]) => void
+): Unsubscribe {
+  const path = `restaurantPaymentSettings/${restaurantId}`;
+  return onSnapshot(
+    doc(requireDb(), 'restaurantPaymentSettings', restaurantId),
+    (snap) => {
+      const data = snap.exists() ? snap.data() as { paymentMethods?: PaymentMethodConfig[] } : null;
+      cb(data?.paymentMethods?.length ? data.paymentMethods : DEFAULT_PAYMENT_METHODS);
     },
     (err) => {
       if (isTransientFirestoreOfflineError(err)) return;
@@ -1042,6 +1062,9 @@ export async function closeTableAndPay(params: {
   table: DiningTable;
   ordersToClose: Order[];
   paymentMethod: Exclude<PaymentMethod, 'unpaid'>;
+  paymentMethodLabel?: string;
+  paymentMethodType?: 'cash' | 'digital';
+  paidBy?: { uid: string; name: string };
   loyaltyAccountId?: string;
   pointsRedeemed?: number;
   openDrawerId?: string;
@@ -1051,7 +1074,7 @@ export async function closeTableAndPay(params: {
     ? doc(requireDb(), 'loyaltyAccounts', params.loyaltyAccountId)
     : null;
   const drawerRef =
-    params.paymentMethod === 'cash' && params.openDrawerId
+    (params.paymentMethodType === 'cash' || params.paymentMethod === 'cash') && params.openDrawerId
       ? doc(requireDb(), 'cashDrawers', params.openDrawerId)
       : null;
 
@@ -1089,6 +1112,8 @@ export async function closeTableAndPay(params: {
           status: 'completed',
           paymentStatus: 'paid',
           paymentMethod: params.paymentMethod,
+          paymentMethodLabel: params.paymentMethodLabel || params.paymentMethod,
+          ...(params.paidBy ? { paidByUid: params.paidBy.uid, paidByName: params.paidBy.name, paymentVerifiedAt: serverTimestamp() } : {}),
           completedAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
           ...(params.loyaltyAccountId && !firstUpdated
@@ -1432,6 +1457,53 @@ export async function cancelOrderWithAudit(params: {
   }
 }
 
+export async function updateRestaurantPaymentSettings(
+  restaurantId: string,
+  methods: PaymentMethodConfig[]
+): Promise<void> {
+  if (methods.length < 1 || methods.length > 20) {
+    throw new Error('Configure between 1 and 20 payment methods.');
+  }
+  if (!methods.some((method) => method.enabled)) {
+    throw new Error('Enable at least one payment method.');
+  }
+  const totalQrChars = methods.reduce((sum, method) => sum + (method.qrImageUrl || '').length, 0);
+  if (totalQrChars > 400000) {
+    throw new Error('Combined payment QR images are too large. Use smaller QR images.');
+  }
+  const ids = new Set<string>();
+  const cleanMethods = methods.map((method) => {
+    const id = String(method.id || '').trim().toLowerCase().replace(/[^a-z0-9_-]/g, '-').slice(0, 48);
+    const label = String(method.label || '').trim().slice(0, 40);
+    if (!id || !label || ids.has(id)) throw new Error('Each payment method needs a unique ID and name.');
+    ids.add(id);
+    const qrImageUrl = (method.qrImageUrl || '').trim();
+    if (qrImageUrl && !isValidImageUrlInput(qrImageUrl)) {
+      throw new Error('Payment QR must be an uploaded image or a valid http(s) URL.');
+    }
+    return {
+      ...method,
+      id,
+      label,
+      accountTitle: (method.accountTitle || '').slice(0, 100),
+      accountNumber: (method.accountNumber || '').slice(0, 100),
+      iban: (method.iban || '').slice(0, 100),
+      instructions: (method.instructions || '').slice(0, 240),
+      qrImageUrl: qrImageUrl.slice(0, MAX_IMAGE_STRING_LENGTH),
+    };
+  });
+  const path = `restaurantPaymentSettings/${restaurantId}`;
+  try {
+    await setDoc(doc(requireDb(), 'restaurantPaymentSettings', restaurantId), {
+      restaurantId,
+      paymentMethods: cleanMethods,
+      updatedAt: serverTimestamp(),
+    }, { merge: true });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
 export async function updateRestaurantSettings(
   restaurantId: string,
   updates: Partial<
@@ -1451,6 +1523,7 @@ export async function updateRestaurantSettings(
       | 'ratingsEnabled'
       | 'defaultLang'
       | 'allowWaiterDiscount'
+      | 'paymentMethods'
     >
   >
 ): Promise<void> {
