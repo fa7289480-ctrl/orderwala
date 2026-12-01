@@ -23,7 +23,7 @@ import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { useUnsavedChanges } from '../context/UnsavedChangesContext';
 import { resolveRestaurantFeatures } from '../lib/features';
-import { restaurant as mockRestaurant } from '../lib/mock';
+
 import { computeCappedLoyaltyRedemption, formatRs } from '../lib/pricing';
 import {
   applyOrderDiscount,
@@ -37,6 +37,7 @@ import {
   subscribePlanById,
   subscribeRestaurantById,
   subscribeRestaurantOrders,
+  subscribeRestaurantPaymentSettings,
   subscribeServiceRequests,
   subscribeTables,
   timestampToMillis,
@@ -48,9 +49,10 @@ import {
   subscribeCashDrawers,
   subscribeLoyaltyAccounts,
 } from '../services/operationsService';
-import { DEMO_RESTAURANT_ID } from '../services/seedService';
+import { DEFAULT_PAYMENT_METHODS } from '../types/models';
 import type {
   CashDrawerSession,
+  PaymentMethodConfig,
   DiningTable,
   LoyaltyAccount,
   MenuItem,
@@ -103,7 +105,7 @@ export const WaiterPage: React.FC<WaiterPageProps> = ({ mode = 'waiter' }) => {
   const baseOrdersPath = mode === 'pos' ? '/pos/orders' : '/waiter/orders';
 
   const [selectedRestId, setSelectedRestId] = useState<string>(
-    profile?.restaurantId || DEMO_RESTAURANT_ID
+    profile?.restaurantId || ''
   );
   const [restaurants, setRestaurants] = useState<Restaurant[]>([]);
   const [restaurant, setRestaurant] = useState<Restaurant | null>(null);
@@ -114,12 +116,21 @@ export const WaiterPage: React.FC<WaiterPageProps> = ({ mode = 'waiter' }) => {
   const [menuItems, setMenuItems] = useState<MenuItem[]>([]);
   const [cashDrawers, setCashDrawers] = useState<CashDrawerSession[]>([]);
   const [loyaltyAccounts, setLoyaltyAccounts] = useState<LoyaltyAccount[]>([]);
+  const [paymentMethods, setPaymentMethods] = useState<PaymentMethodConfig[]>(DEFAULT_PAYMENT_METHODS);
 
   const [soundOn, setSoundOn] = useState(true);
   const [nowMs, setNowMs] = useState(Date.now());
   const [showBillModal, setShowBillModal] = useState(false);
   const [directBillOrders, setDirectBillOrders] = useState<Order[] | null>(null);
   const [paymentMethod, setPaymentMethod] = useState<Exclude<PaymentMethod, 'unpaid'>>('cash');
+  const availablePaymentMethods = paymentMethods.filter((method) => method.enabled);
+  const selectedPaymentConfig = availablePaymentMethods.find((method) => method.id === paymentMethod) || availablePaymentMethods[0];
+
+  useEffect(() => {
+    if (availablePaymentMethods.length > 0 && !availablePaymentMethods.some((method) => method.id === paymentMethod)) {
+      setPaymentMethod(availablePaymentMethods[0].id as Exclude<PaymentMethod, 'unpaid'>);
+    }
+  }, [paymentMethods, paymentMethod]);
   const [selectedLoyaltyId, setSelectedLoyaltyId] = useState('');
   const [loyaltyPointsRedeem, setLoyaltyPointsRedeem] = useState('');
   const [showManualOrderModal, setShowManualOrderModal] = useState(false);
@@ -195,6 +206,7 @@ export const WaiterPage: React.FC<WaiterPageProps> = ({ mode = 'waiter' }) => {
     const canReadDrawer =
       profile?.role === 'cashier' || profile?.role === 'owner' || profile?.role === 'super_admin';
     const u7 = canReadDrawer ? subscribeCashDrawers(selectedRestId, setCashDrawers) : () => {};
+    const u8 = subscribeRestaurantPaymentSettings(selectedRestId, setPaymentMethods);
     return () => {
       u1();
       u2();
@@ -203,6 +215,7 @@ export const WaiterPage: React.FC<WaiterPageProps> = ({ mode = 'waiter' }) => {
       u5();
       u6();
       u7();
+      u8();
     };
   }, [selectedRestId, soundOn, profile?.role]);
 
@@ -520,6 +533,8 @@ export const WaiterPage: React.FC<WaiterPageProps> = ({ mode = 'waiter' }) => {
 
   const handleCloseTable = async () => {
     if (billTargetOrders.length === 0) return;
+    if (!selectedPaymentConfig) { showToast('Owner has not enabled any payment method.', 'error'); return; }
+    if (selectedPaymentConfig.type === 'digital' && !window.confirm('Have you verified that the customer payment has reached the account? Only continue after confirmation.')) return;
     setBusy(true);
     try {
       const allocByOrderId = new Map(
@@ -556,7 +571,10 @@ export const WaiterPage: React.FC<WaiterPageProps> = ({ mode = 'waiter' }) => {
       await closeTableAndPay({
         table: syntheticTable,
         ordersToClose: settledOrders,
-        paymentMethod,
+        paymentMethod: (selectedPaymentConfig?.id || paymentMethod) as Exclude<PaymentMethod, 'unpaid'>,
+        paymentMethodLabel: selectedPaymentConfig?.label || paymentMethod,
+        paymentMethodType: selectedPaymentConfig?.type,
+        paidBy: profile ? { uid: profile.uid, name: profile.name } : undefined,
         loyaltyAccountId: selectedLoyalty?.id,
         pointsRedeemed: loyaltyRedemption.redeemedPoints,
         openDrawerId: openDrawer?.id,
@@ -565,7 +583,7 @@ export const WaiterPage: React.FC<WaiterPageProps> = ({ mode = 'waiter' }) => {
       setDirectBillOrders(null);
       setSelectedLoyaltyId('');
       setLoyaltyPointsRedeem('');
-      showToast(`${billTargetLabel} marked paid (${paymentMethod}) and closed.`, 'success');
+      showToast(`${billTargetLabel} marked paid (${selectedPaymentConfig?.label || paymentMethod}) and closed.`, 'success');
       if (routeTableId && !directBillOrders) navigate(baseTablesPath);
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Unable to settle payment.', 'error');
@@ -1442,7 +1460,7 @@ export const WaiterPage: React.FC<WaiterPageProps> = ({ mode = 'waiter' }) => {
             </div>
 
             <ReceiptCard
-              title={restaurant?.name || mockRestaurant.name}
+              title={restaurant?.name || 'OrderWala'}
               subtitle={billTargetLabel}
               items={combinedBillItems}
               subtotal={billSummary.subtotal}
@@ -1498,24 +1516,41 @@ export const WaiterPage: React.FC<WaiterPageProps> = ({ mode = 'waiter' }) => {
             )}
 
             <div className="space-y-2 no-print">
-              <div className="text-xs font-semibold text-ink">Record payment method</div>
+              <div className="text-xs font-semibold text-ink">Select payment method</div>
               <div className="grid grid-cols-2 gap-2">
-                {(['cash', 'card', 'jazzcash', 'easypaisa'] as const).map((m) => (
+                {availablePaymentMethods.map((m) => (
                   <button
-                    key={m}
+                    key={m.id}
                     type="button"
-                    onClick={() => setPaymentMethod(m)}
+                    onClick={() => setPaymentMethod(m.id as Exclude<PaymentMethod, 'unpaid'>)}
                     className={
-                      paymentMethod === m
-                        ? 'btn-primary text-xs capitalize'
+                      paymentMethod === m.id
+                        ? 'btn-primary text-xs'
                         : 'btn-secondary bg-cream text-xs capitalize'
                     }
                   >
-                    {m}
+                    {m.label}
                   </button>
                 ))}
               </div>
             </div>
+            {selectedPaymentConfig?.type === 'digital' && (
+              <div className="rounded-[6px] border border-forest/20 bg-cream/40 p-3 space-y-3 no-print">
+                <div className="text-sm font-semibold text-ink">{selectedPaymentConfig.label} payment details</div>
+                {selectedPaymentConfig.qrImageUrl && (
+                  <div className="flex justify-center bg-white rounded-[6px] p-3">
+                    <img src={selectedPaymentConfig.qrImageUrl} alt={`${selectedPaymentConfig.label} payment QR code`} className="w-48 h-48 object-contain" />
+                  </div>
+                )}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                  {selectedPaymentConfig.accountTitle && <div><span className="text-muted">Account title</span><div className="font-semibold text-ink">{selectedPaymentConfig.accountTitle}</div></div>}
+                  {selectedPaymentConfig.accountNumber && <div><span className="text-muted">Account / wallet</span><div className="font-semibold text-ink">{selectedPaymentConfig.accountNumber}</div></div>}
+                  {selectedPaymentConfig.iban && <div className="sm:col-span-2"><span className="text-muted">IBAN</span><div className="font-semibold text-ink break-all">{selectedPaymentConfig.iban}</div></div>}
+                </div>
+                {selectedPaymentConfig.instructions && <p className="text-xs text-muted">{selectedPaymentConfig.instructions}</p>}
+                <p className="text-[11px] font-medium text-forest dark:text-kiwi">Waiter: verify payment in the wallet/bank before marking this bill paid.</p>
+              </div>
+            )}
 
             <div className="flex items-center gap-2 pt-1 no-print sticky bottom-0 bg-card pb-1">
               <button

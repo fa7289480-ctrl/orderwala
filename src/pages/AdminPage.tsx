@@ -41,7 +41,6 @@ import {
   isFreePlan,
   resolveRestaurantFeatures,
 } from '../lib/features';
-import { restaurant as mockRestaurant } from '../lib/mock';
 import { computePnlSummary, formatRs, getRangeCutoffMs } from '../lib/pricing';
 import { generateBrandedQrPdf } from '../lib/qrPdfGenerator';
 import {
@@ -70,12 +69,14 @@ import {
   subscribePlanById,
   subscribeRestaurantById,
   subscribeRestaurantOrders,
+  subscribeRestaurantPaymentSettings,
   subscribeStaffUsers,
   subscribeTables,
   timestampToMillis,
   toggleMenuItemAvailability,
   triggerStaffPasswordReset,
   updateRestaurantSettings,
+  updateRestaurantPaymentSettings,
   updateStaffMember,
 } from '../services/firestoreService';
 import {
@@ -94,7 +95,7 @@ import {
   subscribeSuppliers,
   updateNotificationSettings,
 } from '../services/operationsService';
-import { DEMO_RESTAURANT_ID } from '../services/seedService';
+import { DEFAULT_PAYMENT_METHODS } from '../types/models';
 import type {
   AuditLog,
   CashDrawerSession,
@@ -108,6 +109,7 @@ import type {
   MenuItem,
   NotificationSettings,
   Order,
+  PaymentMethodConfig,
   Plan,
   PurchaseRecord,
   Recipe,
@@ -192,7 +194,7 @@ export const AdminPage: React.FC = () => {
   }, [location.pathname, tableId]);
 
   const [selectedRestId, setSelectedRestId] = useState<string>(
-    profile?.restaurantId || DEMO_RESTAURANT_ID
+    profile?.restaurantId || ''
   );
   const [restaurants, setRestaurants] = useState<Restaurant[]>([]);
   const [restaurant, setRestaurant] = useState<Restaurant | null>(null);
@@ -264,6 +266,7 @@ export const AdminPage: React.FC = () => {
 
   // Settings form
   const [settingsDraft, setSettingsDraft] = useState<Partial<Restaurant>>({});
+  const [paymentMethodsDraft, setPaymentMethodsDraft] = useState<PaymentMethodConfig[]>(DEFAULT_PAYMENT_METHODS);
   const [settingsDirty, setSettingsDirty] = useState(false);
   const [notifDraft, setNotifDraft] = useState<NotificationSettings>({
     whatsappBusinessNumber: '',
@@ -287,6 +290,7 @@ export const AdminPage: React.FC = () => {
   useEffect(() => {
     if (!selectedRestId) return;
     const unsubs = [
+      subscribeRestaurantPaymentSettings(selectedRestId, setPaymentMethodsDraft),
       subscribeRestaurantById(selectedRestId, (r) => {
         setRestaurant(r);
         if (r) {
@@ -727,7 +731,7 @@ export const AdminPage: React.FC = () => {
     const rows = rangedOrders
       .map(
         (o) =>
-          `${o.orderNumber},${o.tableLabel},${o.status},${o.paymentMethod},${o.subtotal},${o.tax},${o.discount},${o.total}`
+          `${o.orderNumber},${o.tableLabel},${o.status},${o.paymentMethodLabel || o.paymentMethod},${o.subtotal},${o.tax},${o.discount},${o.total}`
       )
       .join('\n');
     const blob = new Blob([header + rows], { type: 'text/csv;charset=utf-8;' });
@@ -850,6 +854,7 @@ export const AdminPage: React.FC = () => {
         defaultLang: (settingsDraft.defaultLang as 'en' | 'ur') || 'en',
         allowWaiterDiscount: settingsDraft.allowWaiterDiscount ?? true,
       });
+      await updateRestaurantPaymentSettings(restaurant.id, paymentMethodsDraft);
       setSettingsDirty(false);
       setDirtyKey('admin-settings', false);
       flash('Restaurant settings updated.');
@@ -1356,7 +1361,7 @@ export const AdminPage: React.FC = () => {
                         #{o.orderNumber} · {o.tableLabel} {o.orderType && o.orderType !== 'dine_in' ? `(${o.orderType})` : ''}
                       </div>
                       <div className="text-xs text-muted capitalize">
-                        {o.status} · {o.paymentStatus} ({o.paymentMethod})
+                        {o.status} · {o.paymentStatus} ({o.paymentMethodLabel || o.paymentMethod})
                         {o.refundStatus && o.refundStatus !== 'none' ? ` · Refunded ${formatRs(o.refundAmount || 0)}` : ''}
                       </div>
                     </div>
@@ -1435,7 +1440,7 @@ export const AdminPage: React.FC = () => {
                         {o.refundStatus && o.refundStatus !== 'none' ? ` · refunded` : ''}
                       </td>
                       <td className="py-2 pe-4 text-xs capitalize">
-                        {o.paymentStatus} ({o.paymentMethod})
+                        {o.paymentStatus} ({o.paymentMethodLabel || o.paymentMethod})
                       </td>
                       <td className="py-2 pe-4 text-end tabular-nums font-medium">
                         {formatRs(o.total)}
@@ -2064,7 +2069,7 @@ export const AdminPage: React.FC = () => {
             >
               <AnimatePresence initial={false}>
                 {tables.map((table) => {
-                  const url = buildTableQrUrl(restaurant?.slug || 'demo', table.label, resolvedQrOrigin);
+                  const url = buildTableQrUrl(restaurant?.slug || '', table.label, resolvedQrOrigin);
                   return (
                     <motion.div
                       key={table.id}
@@ -2075,7 +2080,7 @@ export const AdminPage: React.FC = () => {
                     >
                       <BrandLogo
                         compact
-                        title={restaurant?.name || mockRestaurant.name}
+                        title={restaurant?.name || 'Restaurant'}
                         logoUrl={restaurant?.logoUrl}
                       />
                       <div className="p-2.5 bg-white border border-hairline rounded-[6px]">
@@ -2194,7 +2199,7 @@ export const AdminPage: React.FC = () => {
                   <div className="flex flex-col items-center gap-3 py-4 bg-cream border border-hairline rounded-[6px]">
                     <BrandLogo
                       compact
-                      title={restaurant?.name || mockRestaurant.name}
+                      title={restaurant?.name || 'OrderWala'}
                       logoUrl={restaurant?.logoUrl}
                     />
                     <div className="p-3 bg-white border border-hairline rounded-[6px]">
@@ -2701,19 +2706,21 @@ export const AdminPage: React.FC = () => {
               </div>
               <div className="bg-card border border-hairline rounded-[6px] p-4 text-xs space-y-1 flex flex-col justify-between">
                 <div className="text-muted">Payment Split</div>
-                <div className="flex justify-between tabular-nums">
-                  <span>Cash:</span>
-                  <span>{formatRs(reportSummary.split.cash)}</span>
-                </div>
-                <div className="flex justify-between tabular-nums">
-                  <span>Card / Mobile:</span>
-                  <span>
-                    {formatRs(
-                      reportSummary.split.card +
-                        reportSummary.split.jazzcash +
-                        reportSummary.split.easypaisa
-                    )}
-                  </span>
+                <div className="max-h-28 overflow-y-auto space-y-1">
+                  {paymentMethodsDraft.map((method) => (
+                    <div key={method.id} className="flex justify-between gap-2 tabular-nums">
+                      <span className="truncate">{method.label}:</span>
+                      <span className="shrink-0">{formatRs(reportSummary.split[method.id] || 0)}</span>
+                    </div>
+                  ))}
+                  {Object.keys(reportSummary.split)
+                    .filter((id) => !paymentMethodsDraft.some((method) => method.id === id) && id !== 'unpaid')
+                    .map((id) => (
+                      <div key={id} className="flex justify-between gap-2 tabular-nums">
+                        <span className="truncate capitalize">{id} (legacy):</span>
+                        <span className="shrink-0">{formatRs(reportSummary.split[id])}</span>
+                      </div>
+                    ))}
                 </div>
               </div>
             </section>
@@ -2970,6 +2977,92 @@ export const AdminPage: React.FC = () => {
                   label="Allow waiters to apply table discounts"
                 />
               </div>
+
+              <section className="space-y-4 border-t border-dashed border-hairline pt-4">
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <h3 className="font-display text-base font-semibold text-ink">Payment Methods</h3>
+                    <p className="text-xs text-muted">Waiters select a method while generating the bill. Digital methods show your QR and account details.</p>
+                  </div>
+                  <button type="button" className="btn-secondary text-xs shrink-0" onClick={() => {
+                    const methods = paymentMethodsDraft;
+                    const id = `custom-${Date.now().toString(36)}`;
+                    setPaymentMethodsDraft([...methods, { id, label: 'New method', type: 'digital', enabled: true }]);
+                    setSettingsDirty(true);
+                  }}>+ Add method</button>
+                </div>
+                {paymentMethodsDraft.map((method, index) => (
+                  <div key={method.id} className="rounded-[6px] border border-hairline bg-cream/30 p-3 space-y-3">
+                    <div className="flex items-center gap-3">
+                      <div className="flex-1 min-w-0">
+                        <label className="block text-[11px] text-muted mb-1">Method name</label>
+                        <input className="input-field" maxLength={40} value={method.label} onChange={(e) => {
+                          const methods = [...paymentMethodsDraft];
+                          methods[index] = { ...method, label: e.target.value };
+                          setPaymentMethodsDraft(methods); setSettingsDirty(true);
+                        }} />
+                      </div>
+                      <div className="pt-5">
+                        <ToggleSwitch checked={method.enabled} label="Enabled" onChange={(enabled) => {
+                          const methods = [...paymentMethodsDraft];
+                          methods[index] = { ...method, enabled };
+                          setPaymentMethodsDraft(methods); setSettingsDirty(true);
+                        }} />
+                      </div>
+                      {!method.isBuiltIn && (
+                        <button type="button" aria-label={`Remove ${method.label}`} className="btn-ghost text-tomato mt-4" onClick={() => {
+                          const methods = paymentMethodsDraft.filter((m) => m.id !== method.id);
+                          setPaymentMethodsDraft(methods); setSettingsDirty(true);
+                        }}><Trash2 className="w-4 h-4" /></button>
+                      )}
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <label className="text-[11px] text-muted space-y-1">Payment type
+                        <select className="input-field" value={method.type} onChange={(e) => {
+                          const methods = [...paymentMethodsDraft];
+                          methods[index] = { ...method, type: e.target.value as 'cash' | 'digital' };
+                          setPaymentMethodsDraft(methods); setSettingsDirty(true);
+                        }}><option value="cash">Cash / physical</option><option value="digital">Online / digital</option></select>
+                      </label>
+                      <label className="text-[11px] text-muted space-y-1">Account title
+                        <input className="input-field" value={method.accountTitle || ''} onChange={(e) => {
+                          const methods = [...paymentMethodsDraft];
+                          methods[index] = { ...method, accountTitle: e.target.value };
+                          setPaymentMethodsDraft(methods); setSettingsDirty(true);
+                        }} placeholder="Account holder name" />
+                      </label>
+                      <label className="text-[11px] text-muted space-y-1">Account / wallet number
+                        <input className="input-field" value={method.accountNumber || ''} onChange={(e) => {
+                          const methods = [...paymentMethodsDraft];
+                          methods[index] = { ...method, accountNumber: e.target.value };
+                          setPaymentMethodsDraft(methods); setSettingsDirty(true);
+                        }} placeholder="03xx... / account number" />
+                      </label>
+                      <label className="text-[11px] text-muted space-y-1">IBAN (optional)
+                        <input className="input-field" value={method.iban || ''} onChange={(e) => {
+                          const methods = [...paymentMethodsDraft];
+                          methods[index] = { ...method, iban: e.target.value };
+                          setPaymentMethodsDraft(methods); setSettingsDirty(true);
+                        }} placeholder="PK..." />
+                      </label>
+                    </div>
+                    <label className="block text-[11px] text-muted space-y-1">Instructions / payment reference
+                      <textarea className="input-field min-h-16" maxLength={240} value={method.instructions || ''} onChange={(e) => {
+                        const methods = [...paymentMethodsDraft];
+                        methods[index] = { ...method, instructions: e.target.value };
+                        setPaymentMethodsDraft(methods); setSettingsDirty(true);
+                      }} placeholder="Tell waiter what to verify..." />
+                    </label>
+                    {method.type === 'digital' && (
+                      <ImageUploadField label={`${method.label} QR code`} preset="payment-qr" value={method.qrImageUrl || ''} hint="QR image is compressed before saving. Waiter can show it to the customer." onChange={(qrImageUrl) => {
+                        const methods = [...paymentMethodsDraft];
+                        methods[index] = { ...method, qrImageUrl };
+                        setPaymentMethodsDraft(methods); setSettingsDirty(true);
+                      }} />
+                    )}
+                  </div>
+                ))}
+              </section>
 
               <div className="flex sm:justify-end pt-2">
                 <button

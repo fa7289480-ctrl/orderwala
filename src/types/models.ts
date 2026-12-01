@@ -13,6 +13,26 @@ export type RefundStatus = 'none' | 'partial' | 'full';
 export type ServiceRequestType = 'call_waiter' | 'request_bill' | 'water';
 export type SpiceLevel = 'none' | 'mild' | 'medium' | 'hot';
 
+export interface PaymentMethodConfig {
+  id: string;
+  label: string;
+  type: 'cash' | 'digital';
+  enabled: boolean;
+  isBuiltIn?: boolean;
+  accountTitle?: string;
+  accountNumber?: string;
+  iban?: string;
+  instructions?: string;
+  qrImageUrl?: string;
+}
+
+export const DEFAULT_PAYMENT_METHODS: PaymentMethodConfig[] = [
+  { id: 'cash', label: 'Cash', type: 'cash', enabled: true, isBuiltIn: true },
+  { id: 'card', label: 'Card', type: 'digital', enabled: true, isBuiltIn: true },
+  { id: 'jazzcash', label: 'JazzCash', type: 'digital', enabled: true, isBuiltIn: true },
+  { id: 'easypaisa', label: 'Easypaisa', type: 'digital', enabled: true, isBuiltIn: true },
+];
+
 export interface NotificationSettings {
   whatsappBusinessNumber?: string;
   webhookUrl?: string;

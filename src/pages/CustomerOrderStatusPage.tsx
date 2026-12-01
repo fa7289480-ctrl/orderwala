@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router-dom';
 import { motion, useReducedMotion } from 'motion/react';
 import { ArrowLeft, BellRing, Check, Moon, Plus, ReceiptText, Star, Sun } from 'lucide-react';
 import { BrandLogo } from '../components/shared/BrandLogo';
+import { PlayWhileYouWaitSection } from '../components/games/PlayWhileYouWaitSection';
 import { EASE_OUT } from '../components/shared/MotionPrimitives';
 import { NetworkAdSlot } from '../components/shared/NetworkAdSlot';
 import { OfflineBanner } from '../components/shared/OfflineBanner';
@@ -12,7 +13,7 @@ import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import { resolveRestaurantFeatures } from '../lib/features';
 import { t } from '../lib/i18n';
-import { restaurant as mockRestaurant, STORAGE_KEYS } from '../lib/mock';
+import { STORAGE_KEYS } from '../lib/mock';
 import { formatRs } from '../lib/pricing';
 import { normalizeTableCode } from '../lib/qrUrl';
 import {
@@ -255,7 +256,7 @@ export const CustomerOrderStatusPage: React.FC = () => {
             </Link>
             <BrandLogo
               compact
-              title={restaurant?.name || mockRestaurant.name}
+              title={restaurant?.name || 'OrderWala'}
               tagline={`${t(lang, 'tableLabel')} ${order.tableLabel}`}
               logoUrl={restaurant?.logoUrl}
             />
@@ -365,6 +366,9 @@ export const CustomerOrderStatusPage: React.FC = () => {
             </div>
           )}
         </motion.section>
+
+        {/* Play While You Wait Mini-Games */}
+        <PlayWhileYouWaitSection order={order} restaurant={restaurant} />
 
         {/* Receipt Card */}
         <ReceiptCard

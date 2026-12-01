@@ -36,7 +36,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
 import { useToast } from '../../context/ToastContext';
 import { useUnsavedChanges } from '../../context/UnsavedChangesContext';
-import { PLATFORM_NAME, restaurant as mockRestaurant } from '../../lib/mock';
+import { PLATFORM_NAME } from '../../lib/mock';
 import type { UserRole } from '../../types/models';
 import { BrandLogo } from '../shared/BrandLogo';
 import { BottomSheetModal, RouteTransition } from '../shared/MotionPrimitives';
@@ -332,7 +332,7 @@ export const StaffShell: React.FC<StaffShellProps> = ({
   const displayRestName =
     profile?.role === 'super_admin'
       ? PLATFORM_NAME
-      : restaurantName || mockRestaurant.name;
+      : restaurantName?.trim() || PLATFORM_NAME;
 
   // Phone bottom nav: max 5 items; if >5 items, show first 4 + "More"
   const hasMoreMenu = navItems.length > 5;
@@ -360,8 +360,8 @@ export const StaffShell: React.FC<StaffShellProps> = ({
             title={displayRestName}
             tagline={
               profile
-                ? `${profile.name} · ${profile.role.replace('_', ' ')}`
-                : mockRestaurant.tagline
+                ? `${profile.name?.trim() || 'Platform'} · ${profile.role.replace('_', ' ')}`
+                : 'Platform · super admin'
             }
             logoUrl={profile?.role === 'super_admin' ? undefined : logoUrl}
           />
@@ -372,10 +372,13 @@ export const StaffShell: React.FC<StaffShellProps> = ({
             const Icon = item.icon;
             const active = isNavActive(item);
             return (
-              <button
+              <motion.button
                 key={item.key}
                 type="button"
                 onClick={() => navigateSafe(item.to)}
+                whileHover={reduced ? undefined : { x: 2 }}
+                whileTap={reduced ? undefined : { scale: 0.985 }}
+                transition={{ duration: reduced ? 0 : 0.16, ease: [0.16, 1, 0.3, 1] }}
                 aria-current={active ? 'page' : undefined}
                 className={`relative w-full min-h-[44px] px-3 py-2 rounded-[6px] text-sm font-medium flex items-center gap-3 text-left transition-colors focus-visible:outline-2 focus-visible:outline-forest dark:focus-visible:outline-sunshine btn-press ${
                   active
@@ -400,7 +403,7 @@ export const StaffShell: React.FC<StaffShellProps> = ({
                 {lockedSet.has(item.key) && (
                   <Lock className="w-3.5 h-3.5 shrink-0 relative z-10 opacity-60" aria-label="Disabled on plan" />
                 )}
-              </button>
+              </motion.button>
             );
           })}
         </nav>
@@ -596,10 +599,12 @@ export const StaffShell: React.FC<StaffShellProps> = ({
             const Icon = item.icon;
             const active = isNavActive(item);
             return (
-              <button
+              <motion.button
                 key={item.key}
                 type="button"
                 onClick={() => navigateSafe(item.to)}
+                whileTap={reduced ? undefined : { scale: 0.94 }}
+                transition={{ duration: reduced ? 0 : 0.15 }}
                 aria-current={active ? 'page' : undefined}
                 className={`relative min-h-[56px] py-2 px-1 flex flex-col items-center justify-center gap-1 text-xs font-medium transition-colors btn-press ${
                   active
@@ -621,14 +626,17 @@ export const StaffShell: React.FC<StaffShellProps> = ({
                 )}
                 <Icon className="w-5 h-5 shrink-0" />
                 <span className="truncate max-w-full px-1">{item.shortLabel || item.label}</span>
-              </button>
+              </motion.button>
             );
           })}
 
           {hasMoreMenu && (
-            <button
+            <motion.button
               type="button"
               onClick={() => setMoreOpen(true)}
+              whileTap={reduced ? undefined : { scale: 0.94 }}
+              transition={{ duration: reduced ? 0 : 0.15 }}
+              aria-haspopup="dialog"
               aria-expanded={moreOpen}
               className={`relative min-h-[56px] py-2 px-1 flex flex-col items-center justify-center gap-1 text-xs font-medium transition-colors btn-press ${
                 isOverflowActive || moreOpen
@@ -650,7 +658,7 @@ export const StaffShell: React.FC<StaffShellProps> = ({
               )}
               <MoreHorizontal className="w-5 h-5 shrink-0" />
               <span>More</span>
-            </button>
+            </motion.button>
           )}
         </div>
       </nav>
@@ -679,14 +687,18 @@ export const StaffShell: React.FC<StaffShellProps> = ({
               </button>
             </div>
             <div className="grid grid-cols-1 gap-2">
-              {overflowMobileItems.map((item) => {
+              {overflowMobileItems.map((item, index) => {
                 const Icon = item.icon;
                 const active = isNavActive(item);
                 return (
-                  <button
+                  <motion.button
                     key={item.key}
                     type="button"
                     onClick={() => navigateSafe(item.to)}
+                    initial={reduced ? false : { opacity: 0, y: 8 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    whileTap={reduced ? undefined : { scale: 0.985 }}
+                    transition={{ duration: reduced ? 0 : 0.18, delay: reduced ? 0 : index * 0.035 }}
                     className={
                       active
                         ? 'btn-primary w-full justify-start'
@@ -698,7 +710,7 @@ export const StaffShell: React.FC<StaffShellProps> = ({
                     {lockedSet.has(item.key) && (
                       <Lock className="w-4 h-4 shrink-0 opacity-60" aria-label="Disabled on plan" />
                     )}
-                  </button>
+                  </motion.button>
                 );
               })}
             </div>
