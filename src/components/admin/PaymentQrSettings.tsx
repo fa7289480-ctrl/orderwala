@@ -166,7 +166,7 @@ export const PaymentQrSettings: React.FC<{ restaurantId: string }> = ({ restaura
           {qr.imageData && <button type="button" onClick={() => inputRefs.current[qr.id]?.click()} disabled={busy} className="min-h-[44px] px-4 rounded border border-hairline text-sm">Replace image</button>}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <label className="text-xs text-muted space-y-1">Method name<select className="input-field" value={qr.methodName} onChange={(e) => updateQr(qr.id, { methodName: e.target.value })} onBlur={() => { if (qrs.every((item) => item.imageData)) void save(qrs); }}>{PAYMENT_METHODS.map((method) => <option key={method}>{method}</option>)}</select></label>
-            <label className="text-xs text-muted space-y-1">Account title<input className="input-field" maxLength={80} value={qr.accountTitle} onChange={(e) => updateQr(qr.id, { accountTitle: e.target.value })} onBlur={() => void save(qrs)} placeholder="Account holder name" /></label>
+            <label className="text-xs text-muted space-y-1">Account title<input className="input-field" maxLength={80} value={qr.accountTitle} onChange={(e) => updateQr(qr.id, { accountTitle: e.target.value })} onBlur={() => { if (qrs.every((item) => item.imageData)) void save(qrs); }} placeholder="Account holder name" /></label>
             <label className="text-xs text-muted space-y-1 sm:col-span-2">Account number (optional)<input className="input-field" maxLength={40} value={qr.accountNumber} onChange={(e) => updateQr(qr.id, { accountNumber: e.target.value })} onBlur={() => void save(qrs)} placeholder="Wallet / bank account number" /></label>
           </div>
         </div>
