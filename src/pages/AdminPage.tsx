@@ -93,6 +93,7 @@ import {
   subscribeSuppliers,
   updateNotificationSettings,
 } from '../services/operationsService';
+import { DEFAULT_PAYMENT_METHODS } from '../types/models';
 import type {
   AuditLog,
   CashDrawerSession,
@@ -106,6 +107,7 @@ import type {
   MenuItem,
   NotificationSettings,
   Order,
+  PaymentMethodConfig,
   Plan,
   PurchaseRecord,
   Recipe,
@@ -847,6 +849,7 @@ export const AdminPage: React.FC = () => {
         ratingsEnabled: settingsDraft.ratingsEnabled ?? true,
         defaultLang: (settingsDraft.defaultLang as 'en' | 'ur') || 'en',
         allowWaiterDiscount: settingsDraft.allowWaiterDiscount ?? true,
+        paymentMethods: settingsDraft.paymentMethods || DEFAULT_PAYMENT_METHODS,
       });
       setSettingsDirty(false);
       setDirtyKey('admin-settings', false);
@@ -2968,6 +2971,92 @@ export const AdminPage: React.FC = () => {
                   label="Allow waiters to apply table discounts"
                 />
               </div>
+
+              <section className="space-y-4 border-t border-dashed border-hairline pt-4">
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <h3 className="font-display text-base font-semibold text-ink">Payment Methods</h3>
+                    <p className="text-xs text-muted">Waiters select a method while generating the bill. Digital methods show your QR and account details.</p>
+                  </div>
+                  <button type="button" className="btn-secondary text-xs shrink-0" onClick={() => {
+                    const methods = settingsDraft.paymentMethods || DEFAULT_PAYMENT_METHODS;
+                    const id = `custom-${Date.now().toString(36)}`;
+                    setSettingsDraft((p) => ({ ...p, paymentMethods: [...methods, { id, label: 'New method', type: 'digital', enabled: true }] }));
+                    setSettingsDirty(true);
+                  }}>+ Add method</button>
+                </div>
+                {(settingsDraft.paymentMethods || DEFAULT_PAYMENT_METHODS).map((method, index) => (
+                  <div key={method.id} className="rounded-[6px] border border-hairline bg-cream/30 p-3 space-y-3">
+                    <div className="flex items-center gap-3">
+                      <div className="flex-1 min-w-0">
+                        <label className="block text-[11px] text-muted mb-1">Method name</label>
+                        <input className="input-field" maxLength={40} value={method.label} onChange={(e) => {
+                          const methods = [...(settingsDraft.paymentMethods || DEFAULT_PAYMENT_METHODS)];
+                          methods[index] = { ...method, label: e.target.value };
+                          setSettingsDraft((p) => ({ ...p, paymentMethods: methods })); setSettingsDirty(true);
+                        }} />
+                      </div>
+                      <div className="pt-5">
+                        <ToggleSwitch checked={method.enabled} label="Enabled" onChange={(enabled) => {
+                          const methods = [...(settingsDraft.paymentMethods || DEFAULT_PAYMENT_METHODS)];
+                          methods[index] = { ...method, enabled };
+                          setSettingsDraft((p) => ({ ...p, paymentMethods: methods })); setSettingsDirty(true);
+                        }} />
+                      </div>
+                      {!method.isBuiltIn && (
+                        <button type="button" aria-label={`Remove ${method.label}`} className="btn-ghost text-tomato mt-4" onClick={() => {
+                          const methods = (settingsDraft.paymentMethods || DEFAULT_PAYMENT_METHODS).filter((m) => m.id !== method.id);
+                          setSettingsDraft((p) => ({ ...p, paymentMethods: methods })); setSettingsDirty(true);
+                        }}><Trash2 className="w-4 h-4" /></button>
+                      )}
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <label className="text-[11px] text-muted space-y-1">Payment type
+                        <select className="input-field" value={method.type} onChange={(e) => {
+                          const methods = [...(settingsDraft.paymentMethods || DEFAULT_PAYMENT_METHODS)];
+                          methods[index] = { ...method, type: e.target.value as 'cash' | 'digital' };
+                          setSettingsDraft((p) => ({ ...p, paymentMethods: methods })); setSettingsDirty(true);
+                        }}><option value="cash">Cash / physical</option><option value="digital">Online / digital</option></select>
+                      </label>
+                      <label className="text-[11px] text-muted space-y-1">Account title
+                        <input className="input-field" value={method.accountTitle || ''} onChange={(e) => {
+                          const methods = [...(settingsDraft.paymentMethods || DEFAULT_PAYMENT_METHODS)];
+                          methods[index] = { ...method, accountTitle: e.target.value };
+                          setSettingsDraft((p) => ({ ...p, paymentMethods: methods })); setSettingsDirty(true);
+                        }} placeholder="Account holder name" />
+                      </label>
+                      <label className="text-[11px] text-muted space-y-1">Account / wallet number
+                        <input className="input-field" value={method.accountNumber || ''} onChange={(e) => {
+                          const methods = [...(settingsDraft.paymentMethods || DEFAULT_PAYMENT_METHODS)];
+                          methods[index] = { ...method, accountNumber: e.target.value };
+                          setSettingsDraft((p) => ({ ...p, paymentMethods: methods })); setSettingsDirty(true);
+                        }} placeholder="03xx... / account number" />
+                      </label>
+                      <label className="text-[11px] text-muted space-y-1">IBAN (optional)
+                        <input className="input-field" value={method.iban || ''} onChange={(e) => {
+                          const methods = [...(settingsDraft.paymentMethods || DEFAULT_PAYMENT_METHODS)];
+                          methods[index] = { ...method, iban: e.target.value };
+                          setSettingsDraft((p) => ({ ...p, paymentMethods: methods })); setSettingsDirty(true);
+                        }} placeholder="PK..." />
+                      </label>
+                    </div>
+                    <label className="block text-[11px] text-muted space-y-1">Instructions / payment reference
+                      <textarea className="input-field min-h-16" maxLength={240} value={method.instructions || ''} onChange={(e) => {
+                        const methods = [...(settingsDraft.paymentMethods || DEFAULT_PAYMENT_METHODS)];
+                        methods[index] = { ...method, instructions: e.target.value };
+                        setSettingsDraft((p) => ({ ...p, paymentMethods: methods })); setSettingsDirty(true);
+                      }} placeholder="Tell waiter what to verify..." />
+                    </label>
+                    {method.type === 'digital' && (
+                      <ImageUploadField label={`${method.label} QR code`} preset="payment-qr" value={method.qrImageUrl || ''} hint="QR image is compressed before saving. Waiter can show it to the customer." onChange={(qrImageUrl) => {
+                        const methods = [...(settingsDraft.paymentMethods || DEFAULT_PAYMENT_METHODS)];
+                        methods[index] = { ...method, qrImageUrl };
+                        setSettingsDraft((p) => ({ ...p, paymentMethods: methods })); setSettingsDirty(true);
+                      }} />
+                    )}
+                  </div>
+                ))}
+              </section>
 
               <div className="flex sm:justify-end pt-2">
                 <button
