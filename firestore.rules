@@ -328,7 +328,7 @@ service cloud.firestore {
           'restaurantId', 'tableId', 'tableLabel', 'sessionId', 'customerUid',
           'orderNumber', 'items', 'subtotal', 'tax', 'serviceCharge', 'discount',
           'discountReason', 'total', 'kitchenNote', 'status', 'paymentStatus',
-          'paymentMethod', 'source', 'orderType', 'customerName', 'customerPhone',
+          'paymentMethod', 'paidAt', 'paidBy', 'source', 'orderType', 'customerName', 'customerPhone',
           'deliveryAddress', 'riderId', 'riderName', 'idempotencyKey',
           'inventoryDeducted', 'refundStatus', 'refundAmount', 'refundReason',
           'refundedBy', 'refundedAt', 'loyaltyAccountId', 'loyaltyPointsEarned',
@@ -353,7 +353,9 @@ service cloud.firestore {
         && data.kitchenNote is string && data.kitchenNote.size() <= 250
         && data.status in ['received', 'preparing', 'ready', 'served', 'completed', 'cancelled']
         && data.paymentStatus in ['unpaid', 'paid']
-        && data.paymentMethod in ['unpaid', 'cash', 'card', 'jazzcash', 'easypaisa']
+        && data.paymentMethod in ['unpaid', 'cash', 'card', 'jazzcash', 'easypaisa', 'online']
+        && (!('paidAt' in data) || data.paidAt is timestamp)
+        && (!('paidBy' in data) || (data.paidBy is string && data.paidBy.size() <= 128))
         && data.source in ['qr', 'waiter', 'pos']
         && (!('orderType' in data) || data.orderType in ['dine_in', 'takeaway', 'delivery'])
         && (!('customerName' in data) || (data.customerName is string && data.customerName.size() <= 100))
@@ -960,11 +962,12 @@ service cloud.firestore {
                 isRestaurantRole(existing().restaurantId, ['waiter', 'cashier'])
                 && existing().paymentStatus == 'unpaid'
                 && incoming().paymentStatus == 'paid'
-                && incoming().paymentMethod in ['cash', 'card', 'jazzcash', 'easypaisa']
+                && incoming().paymentMethod in ['cash', 'card', 'jazzcash', 'easypaisa', 'online']
+                && (incoming().paymentMethod != 'online' || (incoming().paidAt == request.time && incoming().paidBy == request.auth.uid))
                 && incoming().status == 'completed'
                 && incoming().total == existing().total
                 && incoming().diff(existing()).affectedKeys().hasOnly([
-                  'status', 'paymentStatus', 'paymentMethod', 'completedAt',
+                  'status', 'paymentStatus', 'paymentMethod', 'completedAt', 'paidAt', 'paidBy',
                   'loyaltyAccountId', 'loyaltyPointsEarned', 'loyaltyPointsRedeemed', 'updatedAt'
                 ])
               )
