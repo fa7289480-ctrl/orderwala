@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { createPortal, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 
 export const EASE_OUT = [0.16, 1, 0.3, 1] as const;
@@ -132,7 +132,9 @@ export const BottomSheetModal: React.FC<BottomSheetModalProps> = ({
     };
   }, [open, onClose]);
 
-  return (
+  if (typeof document === 'undefined') return null;
+
+  return createPortal(
     <AnimatePresence>
       {open && (
         <motion.div
@@ -154,7 +156,7 @@ export const BottomSheetModal: React.FC<BottomSheetModalProps> = ({
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={reduced ? undefined : { opacity: 0, y: 12, scale: 0.98 }}
             transition={{ duration: reduced ? 0 : 0.22, ease: EASE_OUT }}
-            className={`bg-card border border-hairline rounded-[6px] w-full ${maxWidthClass} my-8 max-h-[calc(100dvh-4rem)] flex flex-col overflow-hidden ${
+            className={`bg-card border border-hairline rounded-[6px] w-full ${maxWidthClass} my-8 max-h-[90vh] overflow-y-auto ${
               isPrintSheet ? 'print-sheet' : ''
             } ${className}`}
             onClick={(e) => e.stopPropagation()}
@@ -163,7 +165,8 @@ export const BottomSheetModal: React.FC<BottomSheetModalProps> = ({
           </motion.div>
         </motion.div>
       )}
-    </AnimatePresence>
+    </AnimatePresence>,
+    document.body
   );
 };
 
