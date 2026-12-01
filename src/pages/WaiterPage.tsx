@@ -568,6 +568,7 @@ export const WaiterPage: React.FC<WaiterPageProps> = ({ mode = 'waiter' }) => {
         ordersToClose: settledOrders,
         paymentMethod,
         paymentMethodLabel: selectedPaymentConfig?.label || paymentMethod,
+        paymentMethodType: selectedPaymentConfig?.type,
         paidBy: profile ? { uid: profile.uid, name: profile.name } : undefined,
         loyaltyAccountId: selectedLoyalty?.id,
         pointsRedeemed: loyaltyRedemption.redeemedPoints,
