@@ -734,7 +734,12 @@ export const CustomerMenuPage: React.FC = () => {
           <h1 className="font-display text-2xl font-semibold text-ink">
             {t(lang, 'menuTitle')}
           </h1>
-          <div className="flex items-center w-full min-h-[44px] bg-card border border-hairline rounded-[6px] focus-within:border-forest dark:focus-within:border-kiwi focus-within:outline-2 focus-within:outline-forest dark:focus-within:outline-sunshine overflow-hidden transition-colors">
+          <motion.div
+            initial={reduced ? false : { opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: reduced ? 0 : 0.22, ease: EASE_OUT }}
+            className="flex items-center w-full min-h-[44px] bg-card border border-hairline rounded-[6px] focus-within:border-forest dark:focus-within:border-kiwi focus-within:outline-2 focus-within:outline-forest dark:focus-within:outline-sunshine overflow-hidden transition-colors"
+          >
             <span className="ps-3 pe-2 flex items-center justify-center text-muted shrink-0 pointer-events-none">
               <Search className="w-4 h-4" />
             </span>
@@ -756,7 +761,7 @@ export const CustomerMenuPage: React.FC = () => {
                 <X className="w-4 h-4" />
               </button>
             )}
-          </div>
+          </motion.div>
         </div>
       </div>
 
@@ -770,9 +775,11 @@ export const CustomerMenuPage: React.FC = () => {
             {visibleCategories.map((cat) => {
               const active = cat.id === activeCatId;
               return (
-                <button
+                <motion.button
                   key={cat.id}
                   type="button"
+                  whileTap={reduced ? undefined : { scale: 0.96 }}
+                  transition={{ duration: reduced ? 0 : 0.12 }}
                   onClick={() => setActiveCatId(cat.id)}
                   className={`relative min-h-[44px] py-3 text-sm font-medium whitespace-nowrap shrink-0 transition-colors focus-visible:outline-2 focus-visible:outline-forest ${
                     active ? 'text-ink font-semibold' : 'text-muted hover:text-ink'
@@ -791,7 +798,7 @@ export const CustomerMenuPage: React.FC = () => {
                       aria-hidden="true"
                     />
                   )}
-                </button>
+                </motion.button>
               );
             })}
           </nav>
@@ -810,7 +817,12 @@ export const CustomerMenuPage: React.FC = () => {
         )}
         {resolvedFeatures.showAds && <NetworkAdSlot />}
         {filteredItems.length === 0 ? (
-          <div className="bg-card border border-hairline rounded-[6px] p-8 text-center space-y-3">
+          <motion.div
+            initial={reduced ? false : { opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: reduced ? 0 : 0.18, ease: EASE_OUT }}
+            className="bg-card border border-hairline rounded-[6px] p-8 text-center space-y-3"
+          >
             <p className="text-sm text-muted">{t(lang, 'noSearchMatches')}</p>
             {search && (
               <button
@@ -821,7 +833,7 @@ export const CustomerMenuPage: React.FC = () => {
                 {t(lang, 'clearSearch')}
               </button>
             )}
-          </div>
+          </motion.div>
         ) : (
           <motion.div layout className="grid grid-cols-1 gap-4 items-stretch">
             <AnimatePresence mode="popLayout">
@@ -837,6 +849,8 @@ export const CustomerMenuPage: React.FC = () => {
                   <motion.article
                     key={item.id}
                     layout="position"
+                    whileHover={reduced ? undefined : { y: -2, scale: 1.003 }}
+                    whileTap={reduced ? undefined : { scale: 0.995 }}
                     initial={reduced ? false : { opacity: 0, y: 8 }}
                     animate={{ opacity: 1, y: 0 }}
                     exit={reduced ? undefined : { opacity: 0, scale: 0.98 }}
@@ -850,12 +864,18 @@ export const CustomerMenuPage: React.FC = () => {
                     }`}
                   >
                     {item.imageUrl && (
-                      <SafeImage
-                        src={item.imageUrl}
-                        alt={lang === 'ur' && item.nameUr ? item.nameUr : item.nameEn}
-                        hideOnError
-                        className="menu-food-image w-20 h-20 rounded-[6px] object-cover border border-hairline shrink-0 bg-cream"
-                      />
+                      <motion.div
+                        whileHover={reduced ? undefined : { scale: 1.045 }}
+                        transition={{ duration: reduced ? 0 : 0.2, ease: EASE_OUT }}
+                        className="shrink-0 self-start overflow-hidden rounded-[6px]"
+                      >
+                        <SafeImage
+                          src={item.imageUrl}
+                          alt={lang === 'ur' && item.nameUr ? item.nameUr : item.nameEn}
+                          hideOnError
+                          className="menu-food-image w-20 h-20 rounded-[6px] object-cover border border-hairline bg-cream"
+                        />
+                      </motion.div>
                     )}
                     <div className="flex-1 min-w-0 flex flex-col justify-between gap-3">
                       <div className="space-y-1">
@@ -916,9 +936,15 @@ export const CustomerMenuPage: React.FC = () => {
                               >
                                 <Minus className="w-4 h-4" />
                               </button>
-                              <span className="px-2.5 text-sm font-semibold tabular-nums">
+                              <motion.span
+                                key={simpleCartEntry.qty}
+                                initial={reduced ? false : { opacity: 0.5, y: 4, scale: 0.9 }}
+                                animate={{ opacity: 1, y: 0, scale: 1 }}
+                                transition={{ duration: reduced ? 0 : 0.14 }}
+                                className="px-2.5 text-sm font-semibold tabular-nums"
+                              >
                                 {simpleCartEntry.qty}
-                              </span>
+                              </motion.span>
                               <button
                                 type="button"
                                 onClick={() => updateCartQty(simpleCartEntry.key, 1)}
@@ -998,13 +1024,14 @@ export const CustomerMenuPage: React.FC = () => {
                   </motion.span>
                 </div>
               </div>
-              <button
+              <motion.button
                 type="button"
+                whileTap={reduced ? undefined : { scale: 0.96 }}
                 onClick={() => setCartOpen(true)}
                 className="btn-primary font-semibold whitespace-nowrap shrink-0"
               >
                 {t(lang, 'viewOrder')}
-              </button>
+              </motion.button>
             </div>
           </motion.div>
         )}
@@ -1174,10 +1201,16 @@ export const CustomerMenuPage: React.FC = () => {
           ) : (
             <>
               <div className="px-4 py-4 space-y-4 overflow-y-auto flex-1">
-                <ul className="space-y-3">
-                  {cart.map((entry) => (
-                    <li
+                <motion.ul layout className="space-y-3">
+                  <AnimatePresence initial={false}>
+                    {cart.map((entry) => (
+                    <motion.li
                       key={entry.key}
+                      layout
+                      initial={reduced ? false : { opacity: 0, x: isRtl ? -12 : 12 }}
+                      animate={{ opacity: 1, x: 0 }}
+                      exit={reduced ? undefined : { opacity: 0, x: isRtl ? -12 : 12 }}
+                      transition={{ duration: reduced ? 0 : 0.16, ease: EASE_OUT }}
                       className="flex items-center justify-between gap-3 text-sm pb-2 border-b border-dotted border-hairline"
                     >
                       <div className="min-w-0 flex-1">
@@ -1205,7 +1238,15 @@ export const CustomerMenuPage: React.FC = () => {
                         >
                           <Minus className="w-4 h-4" />
                         </button>
-                        <span className="px-2.5 text-sm font-semibold tabular-nums">{entry.qty}</span>
+                        <motion.span
+                          key={entry.qty}
+                          initial={reduced ? false : { opacity: 0.5, y: 4, scale: 0.9 }}
+                          animate={{ opacity: 1, y: 0, scale: 1 }}
+                          transition={{ duration: reduced ? 0 : 0.14 }}
+                          className="px-2.5 text-sm font-semibold tabular-nums"
+                        >
+                          {entry.qty}
+                        </motion.span>
                         <button
                           type="button"
                           onClick={() => updateCartQty(entry.key, 1)}
@@ -1215,9 +1256,10 @@ export const CustomerMenuPage: React.FC = () => {
                           <Plus className="w-4 h-4" />
                         </button>
                       </div>
-                    </li>
-                  ))}
-                </ul>
+                    </motion.li>
+                    ))}
+                  </AnimatePresence>
+                </motion.ul>
 
                 <div className="space-y-1">
                   <label htmlFor="kitchen-note" className="block text-xs font-medium text-ink">
@@ -1275,14 +1317,15 @@ export const CustomerMenuPage: React.FC = () => {
                 className="px-4 pt-3 border-t border-hairline bg-card space-y-2 shrink-0"
                 style={{ paddingBottom: 'max(1rem, env(safe-area-inset-bottom))' }}
               >
-                <button
+                <motion.button
                   type="button"
+                  whileTap={reduced || submitting ? undefined : { scale: 0.985 }}
                   disabled={submitting}
                   onClick={() => void handlePlaceOrder()}
                   className="btn-primary w-full font-semibold"
                 >
                   {submitting ? t(lang, 'placingOrder') : t(lang, 'placeOrder')}
-                </button>
+                </motion.button>
                 <p className="text-center text-xs text-muted">{t(lang, 'payAtRestaurant')}</p>
               </div>
             </>
