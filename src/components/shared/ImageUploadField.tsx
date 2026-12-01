@@ -93,7 +93,7 @@ export const ImageUploadField: React.FC<ImageUploadFieldProps> = ({
               onChange={handleFileChange}
               disabled={disabled || processing}
               className="sr-only"
-              aria-label={preset === 'logo' ? 'Upload logo file' : 'Upload dish photo file'}
+              aria-label={preset === 'logo' ? 'Upload logo file' : preset === 'payment-qr' ? 'Upload payment QR image' : 'Upload dish photo file'}
             />
             <button
               type="button"
@@ -108,9 +108,9 @@ export const ImageUploadField: React.FC<ImageUploadFieldProps> = ({
                 ? preset === 'logo'
                   ? 'Change logo'
                   : 'Change photo'
-                : preset === 'logo'
+                 : preset === 'logo'
                 ? 'Upload logo'
-                : 'Upload photo'}
+                : preset === 'payment-qr' ? 'Upload QR code' : 'Upload photo'}
             </button>
 
             {trimmedValue && (
