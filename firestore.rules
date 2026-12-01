@@ -169,6 +169,14 @@ service cloud.firestore {
         && (methods.size() < 20 || isValidPaymentMethod(methods[19]));
     }
 
+    function isValidRestaurantPaymentSettings(data) {
+      return data.keys().hasAll(['restaurantId', 'paymentMethods', 'updatedAt'])
+        && data.keys().hasOnly(['restaurantId', 'paymentMethods', 'updatedAt'])
+        && isValidId(data.restaurantId)
+        && isValidPaymentMethods(data.paymentMethods)
+        && data.updatedAt is timestamp;
+    }
+
     function isValidRestaurant(data) {
       return data.keys().hasAll([
           'name', 'slug', 'address', 'city', 'openingHours', 'currency',
@@ -184,7 +192,7 @@ service cloud.firestore {
           'ratingAvg', 'ratingCount', 'billingCycle', 'subscriptionStatus',
           'subscriptionExpiresAtMs', 'graceUntilMs', 'monthlyOrderCount',
           'monthlyOrderPeriod', 'notificationSettings', 'featureOverrides',
-          'createdAt', 'updatedAt', 'paymentMethods'
+          'createdAt', 'updatedAt'
         ])
         && data.name is string && data.name.size() >= 2 && data.name.size() <= 120
         && data.slug is string && data.slug.size() >= 2 && data.slug.size() <= 80 && data.slug.matches('^[a-z0-9\\-]+$')
@@ -215,7 +223,6 @@ service cloud.firestore {
         && (!('monthlyOrderPeriod' in data) || (data.monthlyOrderPeriod is string && data.monthlyOrderPeriod.size() <= 10))
         && (!('notificationSettings' in data) || data.notificationSettings is map)
         && (!('featureOverrides' in data) || isValidFeatureOverrides(data.featureOverrides))
-        && (!('paymentMethods' in data) || isValidPaymentMethods(data.paymentMethods))
         && data.createdAt is timestamp;
     }
 
@@ -719,6 +726,26 @@ service cloud.firestore {
     // Collection Rules
     // -------------------------------------------------------------------------
 
+    // Private payment account settings: only owner, waiter, cashier and super admin can read.
+    match /restaurantPaymentSettings/{restaurantId} {
+      allow get: if isValidId(restaurantId)
+        && (isSuperAdmin() || isRestaurantRole(restaurantId, ['owner', 'waiter', 'cashier']));
+      allow list: if false;
+      allow create: if isValidId(restaurantId)
+        && isOwnerOf(restaurantId)
+        && isValidRestaurantPaymentSettings(incoming())
+        && incoming().restaurantId == restaurantId
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(restaurantId)
+        && isOwnerOf(restaurantId)
+        && isValidRestaurantPaymentSettings(incoming())
+        && existing().restaurantId == restaurantId
+        && incoming().restaurantId == existing().restaurantId
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['paymentMethods', 'updatedAt']);
+      allow delete: if false;
+    }
+
     // Restaurants: public storefront readable; owner updates allowed settings; super_admin full control
     match /restaurants/{restaurantId} {
       allow get: if isValidId(restaurantId);
@@ -739,7 +766,7 @@ service cloud.firestore {
               'name', 'logoUrl', 'address', 'city', 'phone', 'openingHours',
               'taxRate', 'serviceChargePercent', 'targetPrepTimeMin',
               'receiptFooter', 'orderingEnabled', 'ratingsEnabled',
-              'defaultLang', 'allowWaiterDiscount', 'notificationSettings', 'paymentMethods', 'updatedAt'
+              'defaultLang', 'allowWaiterDiscount', 'notificationSettings', 'updatedAt'
             ])
           )
         );
