@@ -18,6 +18,7 @@ import {
 import { StaffShell, type BreadcrumbItem } from '../components/layout/StaffShell';
 import { BottomSheetModal, EASE_OUT } from '../components/shared/MotionPrimitives';
 import { ReceiptCard } from '../components/shared/ReceiptCard';
+import { WaiterPaymentQrModal } from '../components/shared/WaiterPaymentQrModal';
 import { SafeImage } from '../components/shared/SafeImage';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
@@ -117,6 +118,7 @@ export const WaiterPage: React.FC<WaiterPageProps> = ({ mode = 'waiter' }) => {
   const [soundOn, setSoundOn] = useState(true);
   const [nowMs, setNowMs] = useState(Date.now());
   const [showBillModal, setShowBillModal] = useState(false);
+  const [showOnlineQr, setShowOnlineQr] = useState(false);
   const [directBillOrders, setDirectBillOrders] = useState<Order[] | null>(null);
   const [paymentMethod, setPaymentMethod] = useState<Exclude<PaymentMethod, 'unpaid'>>('cash');
   const [selectedLoyaltyId, setSelectedLoyaltyId] = useState('');
@@ -1516,6 +1518,14 @@ export const WaiterPage: React.FC<WaiterPageProps> = ({ mode = 'waiter' }) => {
               </div>
             </div>
 
+            <button
+              type="button"
+              onClick={() => setShowOnlineQr(true)}
+              className="btn-secondary w-full min-h-[48px] border-[#19532B] text-[#19532B] font-semibold no-print"
+            >
+              Online payment · Show QR
+            </button>
+
             <div className="flex items-center gap-2 pt-1 no-print sticky bottom-0 bg-card pb-1">
               <button
                 type="button"
@@ -1981,6 +1991,22 @@ export const WaiterPage: React.FC<WaiterPageProps> = ({ mode = 'waiter' }) => {
           </div>
         )}
       </BottomSheetModal>
+      <WaiterPaymentQrModal
+        open={showOnlineQr}
+        restaurantId={restaurant?.id || ''}
+        waiterUid={profile?.uid || ''}
+        orders={billTargetOrders}
+        onClose={() => setShowOnlineQr(false)}
+        onPaid={() => {
+          setShowOnlineQr(false);
+          setShowBillModal(false);
+          setDirectBillOrders(null);
+          setSelectedLoyaltyId('');
+          setLoyaltyPointsRedeem('');
+          showToast('Online payment confirmed and bill marked paid.', 'success');
+          if (routeTableId && !directBillOrders) navigate(baseTablesPath);
+        }}
+      />
     </StaffShell>
   );
 };
