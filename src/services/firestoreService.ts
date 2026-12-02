@@ -482,15 +482,15 @@ export function subscribeAuditLogs(
   restaurantId?: string
 ): Unsubscribe {
   const path = 'auditLog';
+  const logsRef = collection(requireDb(), path);
   const q = restaurantId
-    ? query(collection(requireDb(), path), where('restaurantId', '==', restaurantId))
-    : collection(requireDb(), path);
+    ? query(logsRef, where('restaurantId', '==', restaurantId), orderBy('createdAt', 'desc'), limit(100))
+    : query(logsRef, orderBy('createdAt', 'desc'), limit(100));
   return onSnapshot(
     q,
     (snap) => {
       const list = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<AuditLog, 'id'>) }));
-      list.sort((a, b) => timestampToMillis(b.createdAt) - timestampToMillis(a.createdAt));
-      cb(list.slice(0, 100));
+      cb(list);
     },
     (err) => handleFirestoreError(err, OperationType.LIST, path)
   );
