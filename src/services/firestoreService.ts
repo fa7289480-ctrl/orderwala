@@ -1221,13 +1221,16 @@ export async function saveMenuItem(
       sortOrder: Math.round(item.sortOrder),
     });
     if (actor) {
-      await writeAuditLog({
+      void writeAuditLog({
         restaurantId: item.restaurantId,
         action: item.id ? 'menu_item_updated' : 'menu_item_created',
         target: item.nameEn,
         details: `Price Rs ${Math.round(item.price)}, available=${item.available}`,
         actorName: actor.name,
         actorRole: actor.role,
+      }).catch((auditError: unknown) => {
+        // Audit logging must not delay a successful menu-item save.
+        console.error('Menu item audit log failed:', auditError);
       });
     }
   } catch (err) {
