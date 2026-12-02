@@ -1,5 +1,4 @@
 import React, { useEffect, useState } from 'react';
-import { Utensils } from 'lucide-react';
 import { PLATFORM_NAME } from '../../lib/mock';
 
 interface BrandLogoProps {
@@ -34,12 +33,11 @@ export const BrandLogo: React.FC<BrandLogoProps> = ({
           className="w-10 h-10 rounded-full object-cover border border-hairline shrink-0 bg-card"
         />
       ) : (
-        <div
-          className="w-10 h-10 rounded-full bg-forest text-white flex items-center justify-center shrink-0 border border-hairline"
-          aria-hidden="true"
-        >
-          <Utensils className="w-4 h-4" />
-        </div>
+        <img
+          src="/icon.svg"
+          alt={title}
+          className="w-10 h-10 rounded-full object-contain border border-hairline shrink-0 bg-card"
+        />
       )}
       <div className="min-w-0">
         <div className="font-display font-semibold text-base sm:text-lg text-ink leading-tight truncate">
