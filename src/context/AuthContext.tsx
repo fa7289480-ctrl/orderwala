@@ -18,8 +18,6 @@ import {
   isTransientFirestoreOfflineError,
 } from '../lib/firebase';
 import { formatFirebaseAuthError } from '../lib/authErrors';
-
-export const DEMO_STAFF_ACCOUNTS: { email: string; label: string }[] = [];
 import { handleFirestoreError, OperationType } from '../lib/firestoreError';
 import type { UserProfile, UserRole } from '../types/models';
 

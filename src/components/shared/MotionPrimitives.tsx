@@ -218,3 +218,278 @@ export const ToggleSwitch: React.FC<ToggleSwitchProps> = ({
     </label>
   );
 };
+
+interface InteractiveButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
+  variant?: 'primary' | 'secondary' | 'ghost' | 'danger';
+  size?: 'sm' | 'md' | 'lg';
+  loading?: boolean;
+  success?: boolean;
+  children: React.ReactNode;
+}
+
+/**
+ * Tactile button with spring press, loading state, and success feedback.
+ */
+export const InteractiveButton: React.FC<InteractiveButtonProps> = ({
+  variant = 'primary',
+  size = 'md',
+  loading = false,
+  success = false,
+  disabled,
+  className = '',
+  children,
+  ...props
+}) => {
+  const reduced = useReducedMotion();
+  const isDisabled = disabled || loading;
+
+  const variantClasses = {
+    primary: 'bg-forest text-white hover:bg-forest/90 border border-transparent',
+    secondary: 'bg-card text-ink border border-hairline hover:bg-cream',
+    ghost: 'bg-transparent text-ink hover:bg-cream border border-transparent',
+    danger: 'bg-tomato text-white hover:bg-tomato/90 border border-transparent',
+  }[variant];
+
+  const sizeClasses = {
+    sm: 'min-h-[36px] px-3 text-xs',
+    md: 'min-h-[44px] px-4 text-sm',
+    lg: 'min-h-[48px] px-6 text-base',
+  }[size];
+
+  return (
+    <motion.button
+      whileTap={reduced || isDisabled ? undefined : { scale: 0.97 }}
+      transition={{ duration: 0.12, ease: EASE_OUT }}
+      disabled={isDisabled}
+      className={`inline-flex items-center justify-center gap-2 rounded-[6px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-forest disabled:opacity-50 disabled:pointer-events-none ${variantClasses} ${sizeClasses} ${className}`}
+      {...(props as any)}
+    >
+      {loading && (
+        <span
+          aria-hidden="true"
+          className="w-4 h-4 border-2 border-current border-t-transparent rounded-full animate-spin shrink-0"
+        />
+      )}
+      {success && !loading && (
+        <span aria-hidden="true" className="text-current font-bold">✓</span>
+      )}
+      {children}
+    </motion.button>
+  );
+};
+
+interface InteractiveCardProps {
+  children: React.ReactNode;
+  onClick?: () => void;
+  className?: string;
+}
+
+/**
+ * Card with subtle hover lift and tactile press state when interactive.
+ */
+export const InteractiveCard: React.FC<InteractiveCardProps> = ({
+  children,
+  onClick,
+  className = '',
+}) => {
+  const reduced = useReducedMotion();
+  const isInteractive = Boolean(onClick);
+
+  if (isInteractive) {
+    return (
+      <motion.div
+        role="button"
+        tabIndex={0}
+        onClick={onClick}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            onClick?.();
+          }
+        }}
+        whileHover={reduced ? undefined : { y: -2 }}
+        whileTap={reduced ? undefined : { scale: 0.99 }}
+        transition={{ duration: 0.16, ease: EASE_OUT }}
+        className={`bg-card border border-hairline rounded-[6px] transition-colors hover:border-forest/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-forest cursor-pointer ${className}`}
+      >
+        {children}
+      </motion.div>
+    );
+  }
+
+  return (
+    <div className={`bg-card border border-hairline rounded-[6px] ${className}`}>
+      {children}
+    </div>
+  );
+};
+
+export const StaggerList: React.FC<{ children: React.ReactNode; className?: string }> = ({
+  children,
+  className = '',
+}) => {
+  const reduced = useReducedMotion();
+  return (
+    <motion.div
+      initial={reduced ? false : 'hidden'}
+      animate="visible"
+      variants={{
+        hidden: {},
+        visible: {
+          transition: {
+            staggerChildren: reduced ? 0 : 0.04,
+          },
+        },
+      }}
+      className={className}
+    >
+      {children}
+    </motion.div>
+  );
+};
+
+export const StaggerItem: React.FC<{ children: React.ReactNode; className?: string }> = ({
+  children,
+  className = '',
+}) => {
+  const reduced = useReducedMotion();
+  return (
+    <motion.div
+      variants={{
+        hidden: reduced ? { opacity: 1 } : { opacity: 0, y: 8 },
+        visible: {
+          opacity: 1,
+          y: 0,
+          transition: { duration: reduced ? 0 : 0.22, ease: EASE_OUT },
+        },
+      }}
+      className={className}
+    >
+      {children}
+    </motion.div>
+  );
+};
+
+interface DropdownMenuProps {
+  open: boolean;
+  onClose: () => void;
+  children: React.ReactNode;
+  className?: string;
+}
+
+export const DropdownMenu: React.FC<DropdownMenuProps> = ({
+  open,
+  onClose,
+  children,
+  className = '',
+}) => {
+  const reduced = useReducedMotion();
+
+  useEffect(() => {
+    if (!open) return;
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', handleKey);
+    return () => window.removeEventListener('keydown', handleKey);
+  }, [open, onClose]);
+
+  return (
+    <AnimatePresence>
+      {open && (
+        <motion.div
+          initial={reduced ? false : { opacity: 0, y: -6, scale: 0.98 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          exit={reduced ? undefined : { opacity: 0, y: -4, scale: 0.98 }}
+          transition={{ duration: reduced ? 0 : 0.16, ease: EASE_OUT }}
+          className={`bg-card border border-hairline rounded-[6px] shadow-lg z-40 ${className}`}
+        >
+          {children}
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+};
+
+interface SlideDrawerProps {
+  open: boolean;
+  onClose: () => void;
+  side?: 'left' | 'right' | 'bottom';
+  ariaLabel: string;
+  children: React.ReactNode;
+  className?: string;
+}
+
+export const SlideDrawer: React.FC<SlideDrawerProps> = ({
+  open,
+  onClose,
+  side = 'right',
+  ariaLabel,
+  children,
+  className = '',
+}) => {
+  const reduced = useReducedMotion();
+
+  useEffect(() => {
+    if (!open) return;
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', handleKey);
+    return () => window.removeEventListener('keydown', handleKey);
+  }, [open, onClose]);
+
+  if (typeof document === 'undefined') return null;
+
+  const posClasses = {
+    left: 'inset-y-0 left-0 w-72 max-w-[85vw] border-r',
+    right: 'inset-y-0 right-0 w-80 max-w-[90vw] border-l',
+    bottom: 'inset-x-0 bottom-0 max-h-[85dvh] border-t rounded-t-[12px]',
+  }[side];
+
+  const initialAnim = reduced
+    ? false
+    : side === 'left'
+    ? { x: '-100%' }
+    : side === 'right'
+    ? { x: '100%' }
+    : { y: '100%' };
+
+  const exitAnim = reduced
+    ? undefined
+    : side === 'left'
+    ? { x: '-100%' }
+    : side === 'right'
+    ? { x: '100%' }
+    : { y: '100%' };
+
+  return createPortal(
+    <AnimatePresence>
+      {open && (
+        <motion.div
+          initial={reduced ? false : { opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={reduced ? undefined : { opacity: 0 }}
+          transition={{ duration: reduced ? 0 : 0.18 }}
+          className="fixed inset-0 z-50 bg-black/50"
+          onClick={onClose}
+        >
+          <motion.div
+            role="dialog"
+            aria-modal="true"
+            aria-label={ariaLabel}
+            initial={initialAnim}
+            animate={{ x: 0, y: 0 }}
+            exit={exitAnim}
+            transition={{ duration: reduced ? 0 : 0.24, ease: EASE_OUT }}
+            onClick={(e) => e.stopPropagation()}
+            className={`fixed ${posClasses} bg-card border-hairline overflow-y-auto ${className}`}
+          >
+            {children}
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>,
+    document.body
+  );
+};

@@ -36,7 +36,7 @@ export const BrandLogo: React.FC<BrandLogoProps> = ({
         <img
           src="/icon.svg"
           alt={title}
-          className="w-10 h-10 rounded-full object-contain border border-hairline shrink-0 bg-card"
+          className="w-10 h-10 rounded-full object-cover border border-hairline shrink-0 bg-forest"
         />
       )}
       <div className="min-w-0">

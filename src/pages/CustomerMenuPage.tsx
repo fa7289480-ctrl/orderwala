@@ -95,16 +95,16 @@ export const CustomerMenuPage: React.FC = () => {
   );
 
   const [restaurant, setRestaurant] = useState<Restaurant | null | undefined>(() =>
-    !isOnline && initialCached ? initialCached.restaurant : undefined
+    initialCached ? initialCached.restaurant : undefined
   );
   const [categories, setCategories] = useState<Category[]>(() =>
-    !isOnline && initialCached ? initialCached.categories : []
+    initialCached ? initialCached.categories : []
   );
   const [menuItems, setMenuItems] = useState<MenuItem[]>(() =>
-    !isOnline && initialCached ? initialCached.menuItems : []
+    initialCached ? initialCached.menuItems : []
   );
   const [tableDoc, setTableDoc] = useState<DiningTable | null>(() =>
-    !isOnline && initialCached ? (initialCached.table ?? null) : null
+    initialCached ? (initialCached.table ?? null) : null
   );
   const [plan, setPlan] = useState<Plan | null>(null);
   const [brandAds, setBrandAds] = useState<BrandAd[]>([]);
@@ -809,6 +809,61 @@ export const CustomerMenuPage: React.FC = () => {
           />
         )}
         {resolvedFeatures.showAds && <NetworkAdSlot />}
+
+        {/* Chef's Specials / Featured Dishes Strip */}
+        {!search && activeCatId === 'all' && (() => {
+          const featured = menuItems
+            .filter((m) => m.available && Boolean(m.imageUrl))
+            .slice(0, 4);
+          if (featured.length === 0) return null;
+          return (
+            <section aria-label={lang === 'ur' ? 'خصوصی پکوان' : "Chef's Specials"} className="space-y-2.5">
+              <div className="flex items-center justify-between">
+                <h2 className="font-display text-base font-semibold text-ink">
+                  {lang === 'ur' ? '✨ خصوصی پکوان' : "✨ Chef's Specials"}
+                </h2>
+                <span className="text-xs text-muted">
+                  {lang === 'ur' ? 'تازہ تیار' : 'Freshly prepared'}
+                </span>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                {featured.map((item) => (
+                  <div
+                    key={`feat-${item.id}`}
+                    className="bg-card border border-hairline rounded-[8px] overflow-hidden flex flex-col justify-between"
+                  >
+                    <SafeImage
+                      src={item.imageUrl}
+                      alt={lang === 'ur' && item.nameUr ? item.nameUr : item.nameEn}
+                      className="w-full h-24 sm:h-28"
+                      zoomOnHover
+                    />
+                    <div className="p-2.5 space-y-1.5 flex-1 flex flex-col justify-between">
+                      <div>
+                        <div className="text-xs font-semibold text-ink line-clamp-1">
+                          {lang === 'ur' && item.nameUr ? item.nameUr : item.nameEn}
+                        </div>
+                        <div className="text-xs font-semibold text-forest dark:text-sunshine tabular-nums">
+                          {formatRs(item.price)}
+                        </div>
+                      </div>
+                      {!isOrderingPaused && (
+                        <button
+                          type="button"
+                          onClick={() => addDirectItem(item)}
+                          className="btn-secondary w-full min-h-[32px] text-[11px] font-semibold bg-cream"
+                        >
+                          {t(lang, 'add')}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </section>
+          );
+        })()}
+
         {filteredItems.length === 0 ? (
           <div className="bg-card border border-hairline rounded-[6px] p-8 text-center space-y-3">
             <p className="text-sm text-muted">{t(lang, 'noSearchMatches')}</p>
@@ -952,6 +1007,40 @@ export const CustomerMenuPage: React.FC = () => {
             </AnimatePresence>
           </motion.div>
         )}
+
+        {/* Restaurant Info & Opening Hours */}
+        <section
+          aria-label={lang === 'ur' ? 'ریسٹورنٹ کی معلومات' : 'Restaurant Information'}
+          className="bg-card border border-hairline rounded-[8px] p-4 sm:p-5 space-y-2.5"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-dashed border-hairline pb-2.5">
+            <h2 className="font-display text-base font-semibold text-ink">{restaurant.name}</h2>
+            {restaurant.openingHours && (
+              <span className="inline-flex items-center gap-1.5 text-xs text-forest dark:text-sunshine font-medium">
+                <Clock className="w-3.5 h-3.5" />
+                {restaurant.openingHours}
+              </span>
+            )}
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs text-muted">
+            {(restaurant.address || restaurant.city) && (
+              <div>
+                <span className="font-medium text-ink">
+                  {lang === 'ur' ? 'پتہ: ' : 'Address: '}
+                </span>
+                {[restaurant.address, restaurant.city].filter(Boolean).join(', ')}
+              </div>
+            )}
+            {restaurant.phone && (
+              <div>
+                <span className="font-medium text-ink">
+                  {lang === 'ur' ? 'فون: ' : 'Phone: '}
+                </span>
+                <span dir="ltr" className="tabular-nums">{restaurant.phone}</span>
+              </div>
+            )}
+          </div>
+        </section>
       </main>
 
       <div className="container-customer mt-6 border-t border-hairline">

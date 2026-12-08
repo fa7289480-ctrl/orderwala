@@ -482,15 +482,15 @@ export function subscribeAuditLogs(
   restaurantId?: string
 ): Unsubscribe {
   const path = 'auditLog';
-  const logsRef = collection(requireDb(), path);
   const q = restaurantId
-    ? query(logsRef, where('restaurantId', '==', restaurantId), orderBy('createdAt', 'desc'), limit(100))
-    : query(logsRef, orderBy('createdAt', 'desc'), limit(100));
+    ? query(collection(requireDb(), path), where('restaurantId', '==', restaurantId))
+    : collection(requireDb(), path);
   return onSnapshot(
     q,
     (snap) => {
       const list = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<AuditLog, 'id'>) }));
-      cb(list);
+      list.sort((a, b) => timestampToMillis(b.createdAt) - timestampToMillis(a.createdAt));
+      cb(list.slice(0, 100));
     },
     (err) => handleFirestoreError(err, OperationType.LIST, path)
   );
@@ -1221,16 +1221,13 @@ export async function saveMenuItem(
       sortOrder: Math.round(item.sortOrder),
     });
     if (actor) {
-      void writeAuditLog({
+      await writeAuditLog({
         restaurantId: item.restaurantId,
         action: item.id ? 'menu_item_updated' : 'menu_item_created',
         target: item.nameEn,
         details: `Price Rs ${Math.round(item.price)}, available=${item.available}`,
         actorName: actor.name,
         actorRole: actor.role,
-      }).catch((auditError: unknown) => {
-        // Audit logging must not delay a successful menu-item save.
-        console.error('Menu item audit log failed:', auditError);
       });
     }
   } catch (err) {
@@ -1526,7 +1523,6 @@ export async function updateRestaurantSettings(
       | 'ratingsEnabled'
       | 'defaultLang'
       | 'allowWaiterDiscount'
-      | 'paymentMethods'
     >
   >
 ): Promise<void> {
