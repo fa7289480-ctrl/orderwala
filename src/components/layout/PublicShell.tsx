@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { motion, useReducedMotion } from 'motion/react';
 import { EASE_OUT } from '../shared/MotionPrimitives';
 import { Link, useLocation } from 'react-router-dom';
@@ -30,6 +30,10 @@ export function usePublicLanguage(): [Language, () => void] {
       return next;
     });
   };
+
+  useEffect(() => {
+    document.documentElement.lang = lang;
+  }, [lang]);
 
   return [lang, toggleLang];
 }
@@ -63,8 +67,8 @@ export const PublicShell: React.FC<PublicShellProps> = ({
         className="border-b border-hairline bg-card"
         style={{ paddingTop: 'env(safe-area-inset-top)' }}
       >
-        <div className="container-staff py-3 flex items-center justify-between gap-4 md:gap-8">
-          <Link to={PUBLIC_ROUTES.home} className="shrink-0 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-forest rounded-[6px]">
+        <div className="container-staff py-3 flex items-center justify-between gap-2 sm:gap-4 md:gap-8">
+          <Link to={PUBLIC_ROUTES.home} className="min-w-0 shrink whitespace-nowrap focus-visible:outline-2 focus-visible:outline-forest rounded-[6px]">
             <BrandLogo compact />
           </Link>
 
@@ -87,12 +91,12 @@ export const PublicShell: React.FC<PublicShellProps> = ({
             })}
           </nav>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1 sm:gap-2 shrink-0">
             <button
               type="button"
               onClick={onToggleLang}
               aria-label={isUr ? 'Switch language to English' : 'زبان اردو میں تبدیل کریں'}
-              className="btn-ghost text-xs font-semibold whitespace-nowrap shrink-0"
+              className="btn-ghost px-2 sm:px-3 text-xs font-semibold whitespace-nowrap shrink-0"
             >
               {isUr ? 'EN' : 'اردو'}
             </button>
@@ -100,13 +104,13 @@ export const PublicShell: React.FC<PublicShellProps> = ({
               type="button"
               onClick={toggleDark}
               aria-label={dark ? 'Switch to light mode' : 'Switch to dark mode'}
-              className="btn-secondary min-w-[44px] px-0 shrink-0"
+              className="btn-secondary min-w-[40px] sm:min-w-[44px] px-0 shrink-0"
             >
               {dark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
             </button>
             <Link
               to={PUBLIC_ROUTES.login}
-              className="btn-primary text-xs sm:text-sm whitespace-nowrap shrink-0"
+              className="btn-primary px-2.5 sm:px-4 text-xs sm:text-sm whitespace-nowrap shrink-0"
             >
               {isUr ? 'اسٹاف لاگ ان' : 'Staff login'}
             </Link>
