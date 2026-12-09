@@ -827,38 +827,52 @@ export const CustomerMenuPage: React.FC = () => {
                 </span>
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                {featured.map((item) => (
-                  <div
-                    key={`feat-${item.id}`}
-                    className="bg-card border border-hairline rounded-[8px] overflow-hidden flex flex-col justify-between"
-                  >
-                    <SafeImage
-                      src={item.imageUrl}
-                      alt={lang === 'ur' && item.nameUr ? item.nameUr : item.nameEn}
-                      className="w-full h-24 sm:h-28"
-                      zoomOnHover
-                    />
-                    <div className="p-2.5 space-y-1.5 flex-1 flex flex-col justify-between">
-                      <div>
-                        <div className="text-xs font-semibold text-ink line-clamp-1">
-                          {lang === 'ur' && item.nameUr ? item.nameUr : item.nameEn}
-                        </div>
-                        <div className="text-xs font-semibold text-forest dark:text-sunshine tabular-nums">
-                          {formatRs(item.price)}
-                        </div>
+                {featured.map((item) => {
+                  const qty = simpleQtyForItem(item.id);
+                  return (
+                    <div
+                      key={`feat-${item.id}`}
+                      className="bg-card border border-hairline rounded-[8px] overflow-hidden flex flex-col justify-between"
+                    >
+                      <div className="relative">
+                        <SafeImage
+                          src={item.imageUrl}
+                          alt={lang === 'ur' && item.nameUr ? item.nameUr : item.nameEn}
+                          className="w-full h-24 sm:h-28"
+                          zoomOnHover
+                        />
+                        {qty > 1 && (
+                          <span
+                            key={qty}
+                            aria-hidden="true"
+                            className="food-badge-pop absolute top-1 end-1 min-w-7 min-h-7 px-1.5 rounded-full bg-forest text-white text-[11px] font-semibold tabular-nums inline-flex items-center justify-center shadow-sm"
+                          >
+                            ×{qty}
+                          </span>
+                        )}
                       </div>
-                      {!isOrderingPaused && (
-                        <button
-                          type="button"
-                          onClick={() => addDirectItem(item)}
-                          className="btn-secondary w-full min-h-[32px] text-[11px] font-semibold bg-cream"
-                        >
-                          {t(lang, 'add')}
-                        </button>
-                      )}
+                      <div className="p-2.5 space-y-1.5 flex-1 flex flex-col justify-between">
+                        <div>
+                          <div className="text-xs font-semibold text-ink line-clamp-1">
+                            {lang === 'ur' && item.nameUr ? item.nameUr : item.nameEn}
+                          </div>
+                          <div className="text-xs font-semibold text-forest dark:text-sunshine tabular-nums">
+                            {formatRs(item.price)}
+                          </div>
+                        </div>
+                        {!isOrderingPaused && (
+                          <button
+                            type="button"
+                            onClick={() => addDirectItem(item)}
+                            className="btn-secondary w-full min-h-[44px] text-[11px] font-semibold bg-cream"
+                          >
+                            {t(lang, 'add')}
+                          </button>
+                        )}
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </section>
           );
@@ -906,12 +920,23 @@ export const CustomerMenuPage: React.FC = () => {
                     }`}
                   >
                     {item.imageUrl && (
-                      <SafeImage
-                        src={item.imageUrl}
-                        alt={lang === 'ur' && item.nameUr ? item.nameUr : item.nameEn}
-                        hideOnError
-                        className="menu-food-image w-20 h-20 rounded-[6px] object-cover border border-hairline shrink-0 bg-cream"
-                      />
+                      <div className="relative w-20 h-20 shrink-0">
+                        <SafeImage
+                          src={item.imageUrl}
+                          alt={lang === 'ur' && item.nameUr ? item.nameUr : item.nameEn}
+                          hideOnError
+                          className="menu-food-image w-20 h-20 rounded-[6px] object-cover border border-hairline shrink-0 bg-cream"
+                        />
+                        {qty > 1 && (
+                          <span
+                            key={qty}
+                            aria-hidden="true"
+                            className="food-badge-pop absolute top-1 end-1 min-w-7 min-h-7 px-1.5 rounded-full bg-forest text-white text-[11px] font-semibold tabular-nums inline-flex items-center justify-center shadow-sm"
+                          >
+                            ×{qty}
+                          </span>
+                        )}
+                      </div>
                     )}
                     <div className="flex-1 min-w-0 flex flex-col justify-between gap-3">
                       <div className="space-y-1">

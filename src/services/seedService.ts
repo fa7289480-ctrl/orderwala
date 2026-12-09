@@ -1,23 +1,14 @@
 import {
   collection,
-  doc,
-  getDoc,
   getDocs,
   limit,
   query,
-  serverTimestamp,
-  setDoc,
-  Timestamp,
-  writeBatch,
 } from 'firebase/firestore';
-import { auth, db } from '../lib/firebase';
-import { DEMO_RESTAURANT_ID, restaurant as mockRestaurant } from '../lib/mock';
-import { calculateOrderTotals } from '../lib/pricing';
-import { buildTableQrUrl } from '../lib/qrUrl';
-import type { Category, MenuItem, Plan } from '../types/models';
+import { requireDb } from '../lib/firebase';
+import type { Plan } from '../types/models';
 
-export { DEMO_RESTAURANT_ID };
-export const DEMO_RESTAURANT_SLUG = mockRestaurant.slug;
+export const DEMO_RESTAURANT_ID = 'demo_restaurant';
+export const DEMO_RESTAURANT_SLUG = 'demo';
 
 export const FREE_PLAN_TEMPLATE: Plan = {
   id: 'plan_free',
@@ -97,6 +88,7 @@ export const DEMO_PLANS: Plan[] = [
 ];
 
 export async function isDatabaseSeeded(): Promise<boolean> {
+  const db = requireDb();
   const [restSnap, menuSnap] = await Promise.all([
     getDocs(query(collection(db, 'restaurants'), limit(1))),
     getDocs(query(collection(db, 'menuItems'), limit(1))),
