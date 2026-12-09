@@ -1201,35 +1201,46 @@ export async function saveMenuItem(
   if (trimmedImage && !isValidImageUrlInput(trimmedImage)) {
     throw new Error('Dish photo must be an uploaded image or a valid http(s) URL.');
   }
-  const ref = item.id ? doc(requireDb(), 'menuItems', item.id) : doc(collection(requireDb(), 'menuItems'));
+  const db = requireDb();
+  const ref = item.id ? doc(db, 'menuItems', item.id) : doc(collection(db, 'menuItems'));
+  const menuItemData = {
+    restaurantId: item.restaurantId,
+    categoryId: item.categoryId,
+    nameEn: item.nameEn.trim().slice(0, 100),
+    nameUr: item.nameUr.trim().slice(0, 100),
+    descriptionEn: item.descriptionEn.trim().slice(0, 220),
+    descriptionUr: item.descriptionUr.trim().slice(0, 220),
+    price: Math.max(0, Math.round(item.price)),
+    ...(trimmedImage ? { imageUrl: trimmedImage.slice(0, MAX_IMAGE_STRING_LENGTH) } : {}),
+    popular: item.popular,
+    available: item.available,
+    prepTimeMin: Math.max(1, Math.min(180, Math.round(item.prepTimeMin))),
+    spiceLevel: item.spiceLevel,
+    variants: item.variants.slice(0, 10),
+    addons: item.addons.slice(0, 10),
+    sortOrder: Math.round(item.sortOrder),
+  };
   try {
-    await setDoc(ref, {
-      restaurantId: item.restaurantId,
-      categoryId: item.categoryId,
-      nameEn: item.nameEn.trim().slice(0, 100),
-      nameUr: item.nameUr.trim().slice(0, 100),
-      descriptionEn: item.descriptionEn.trim().slice(0, 220),
-      descriptionUr: item.descriptionUr.trim().slice(0, 220),
-      price: Math.max(0, Math.round(item.price)),
-      ...(trimmedImage ? { imageUrl: trimmedImage.slice(0, MAX_IMAGE_STRING_LENGTH) } : {}),
-      popular: item.popular,
-      available: item.available,
-      prepTimeMin: Math.max(1, Math.min(180, Math.round(item.prepTimeMin))),
-      spiceLevel: item.spiceLevel,
-      variants: item.variants.slice(0, 10),
-      addons: item.addons.slice(0, 10),
-      sortOrder: Math.round(item.sortOrder),
-    });
-    if (actor) {
-      await writeAuditLog({
-        restaurantId: item.restaurantId,
-        action: item.id ? 'menu_item_updated' : 'menu_item_created',
-        target: item.nameEn,
-        details: `Price Rs ${Math.round(item.price)}, available=${item.available}`,
-        actorName: actor.name,
-        actorRole: actor.role,
+    const batch = writeBatch(db);
+    batch.set(ref, menuItemData);
+
+    const auth = actor ? requireAuth() : null;
+    const uid = auth?.currentUser?.uid;
+    if (actor && uid) {
+      const logRef = doc(collection(db, 'auditLog'));
+      batch.set(logRef, {
+        restaurantId: item.restaurantId.slice(0, 128),
+        actorUid: uid,
+        actorName: (actor.name || auth.currentUser?.email || 'Staff').slice(0, 100),
+        actorRole: (actor.role || 'staff').slice(0, 30),
+        action: (item.id ? 'menu_item_updated' : 'menu_item_created').slice(0, 100),
+        target: item.nameEn.slice(0, 120),
+        details: `Price Rs ${Math.round(item.price)}, available=${item.available}`.slice(0, 400),
+        createdAt: serverTimestamp(),
       });
     }
+
+    await batch.commit();
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, `menuItems/${ref.id}`);
   }

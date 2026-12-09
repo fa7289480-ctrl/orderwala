@@ -1772,6 +1772,7 @@ export const AdminPage: React.FC = () => {
         {section === 'menu-editor' && (
           <form
             onSubmit={handleSaveMenuItem}
+            aria-busy={submittingAction}
             className="max-w-2xl bg-card border border-hairline rounded-[6px] p-4 md:p-6 space-y-4"
           >
             <h2 className="font-display text-lg font-semibold text-ink border-b border-dashed border-hairline pb-3">
@@ -1903,16 +1904,18 @@ export const AdminPage: React.FC = () => {
             <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-3 pt-3 border-t border-dashed border-hairline">
               <button
                 type="button"
+                disabled={submittingAction}
                 onClick={() => confirmLeave(() => navigate('/admin/menu'))}
-                className="btn-secondary w-full sm:w-auto"
+                className="btn-secondary w-full sm:w-auto disabled:opacity-50 disabled:pointer-events-none"
               >
                 Cancel
               </button>
               <button
                 type="submit"
+                disabled={submittingAction}
                 className="btn-primary w-full sm:w-auto"
               >
-                Save dish
+                {submittingAction ? 'Saving...' : 'Save dish'}
               </button>
             </div>
           </form>
