@@ -170,7 +170,7 @@ export const PlayWhileYouWaitSection: React.FC<PlayWhileYouWaitSectionProps> = (
           <div className="tabular-nums">
             {hasValidPrepTime
               ? `Estimated waiting time: ${prepMinutes} minutes`
-              : "We'll notify you as soon as your order is ready."}
+              : 'Keep this page open to follow your order status.'}
           </div>
         </div>
 

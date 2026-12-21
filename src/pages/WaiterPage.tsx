@@ -157,6 +157,11 @@ export const WaiterPage: React.FC<WaiterPageProps> = ({ mode = 'waiter' }) => {
 
   const knownReadyIds = useRef<Set<string>>(new Set());
   const readyInit = useRef(false);
+  const manualOrderSubmissionRef = useRef<{
+    fingerprint: string;
+    idempotencyKey: string;
+    sessionId: string;
+  } | null>(null);
 
   useEffect(() => {
     const hasManualEdits =
@@ -427,14 +432,33 @@ export const WaiterPage: React.FC<WaiterPageProps> = ({ mode = 'waiter' }) => {
         : manualOrderType === 'delivery'
         ? 'DELIVERY'
         : 'TAKEAWAY';
+      const fingerprint = JSON.stringify({
+        restaurantId: restaurant.id,
+        tableId: targetTableId,
+        tableLabel: targetTableLabel,
+        orderType: manualOrderType,
+        items: chosen,
+        kitchenNote: manualNote,
+        customerName: manualCustomerName.trim(),
+        customerPhone: manualCustomerPhone.trim(),
+        deliveryAddress: manualDeliveryAddress.trim(),
+      });
+      if (manualOrderSubmissionRef.current?.fingerprint !== fingerprint) {
+        manualOrderSubmissionRef.current = {
+          fingerprint,
+          idempotencyKey: crypto.randomUUID(),
+          sessionId: isDineIn
+            ? selectedTable.activeSessionId || `waiter_${Date.now()}`
+            : `pos_${manualOrderType}_${Date.now()}`,
+        };
+      }
+      const submission = manualOrderSubmissionRef.current;
 
       await placeOrder({
         restaurantId: restaurant.id,
         tableId: targetTableId,
         tableLabel: targetTableLabel,
-        sessionId: isDineIn
-          ? selectedTable.activeSessionId || `waiter_${Date.now()}`
-          : `pos_${manualOrderType}_${Date.now()}`,
+        sessionId: submission.sessionId,
         items: chosen,
         kitchenNote: manualNote,
         source: mode === 'pos' ? 'pos' : 'waiter',
@@ -443,9 +467,10 @@ export const WaiterPage: React.FC<WaiterPageProps> = ({ mode = 'waiter' }) => {
         customerPhone: manualCustomerPhone.trim() || undefined,
         deliveryAddress:
           manualOrderType === 'delivery' ? manualDeliveryAddress.trim() : undefined,
-        idempotencyKey: crypto.randomUUID(),
+        idempotencyKey: submission.idempotencyKey,
         guests: isDineIn ? Math.max(1, selectedTable.guests || 2) : 1,
       });
+      manualOrderSubmissionRef.current = null;
       setManualItems({});
       setManualNote('');
       setManualCustomerName('');

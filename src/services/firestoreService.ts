@@ -28,7 +28,9 @@ import {
 import { formatFirebaseAuthError } from '../lib/authErrors';
 import { handleFirestoreError, OperationType } from '../lib/firestoreError';
 import { isValidHttpUrl, PLAN_FEATURE_KEYS } from '../lib/features';
+import { normalizeOrderIdempotencyKey } from '../lib/orderIdempotency';
 import { calculateOrderTotals } from '../lib/pricing';
+import { assertOrderLineItemLimit } from '../lib/orderLimits';
 import { STORAGE_KEYS } from '../lib/mock';
 import { defaultPaymentProvider } from '../lib/paymentProvider';
 import { isValidImageUrlInput, MAX_IMAGE_STRING_LENGTH } from '../lib/imageUpload';
@@ -551,9 +553,10 @@ export async function placeOrder(params: {
   const uid = requireAuth().currentUser?.uid;
   if (!uid) throw new Error('Authentication session is required to place an order.');
   if (params.items.length === 0) throw new Error('Cannot place an empty order.');
+  assertOrderLineItemLimit(params.items);
 
   const resolvedOrderType: OrderType = params.orderType || 'dine_in';
-  const safeIdempotency = (params.idempotencyKey || '').trim().slice(0, 128);
+  const safeIdempotency = normalizeOrderIdempotencyKey(params.idempotencyKey) || '';
   if (safeIdempotency && activeIdempotencyInFlight.has(safeIdempotency)) {
     throw new Error('Order submission is already in progress.');
   }
@@ -578,7 +581,9 @@ export async function placeOrder(params: {
   const monthlyCounterRef = doc(requireDb(), 'counters', monthlyCounterId);
   const restRef = doc(requireDb(), 'restaurants', params.restaurantId);
   const tableRef = doc(requireDb(), 'tables', params.tableId);
-  const orderRef = doc(collection(requireDb(), 'orders'));
+  const orderRef = safeIdempotency
+    ? doc(requireDb(), 'orders', safeIdempotency)
+    : doc(collection(requireDb(), 'orders'));
 
   try {
     await runTransaction(requireDb(), async (tx) => {
@@ -607,9 +612,9 @@ export async function placeOrder(params: {
         tx.get(monthlyCounterRef),
       ]);
 
-      const slicedItems = params.items.slice(0, 20);
+      const orderItems = params.items;
       const menuSnaps = await Promise.all(
-        slicedItems.map((item) => tx.get(doc(requireDb(), 'menuItems', item.menuItemId)))
+        orderItems.map((item) => tx.get(doc(requireDb(), 'menuItems', item.menuItemId)))
       );
 
       if (resolvedOrderType === 'dine_in') {
@@ -630,8 +635,8 @@ export async function placeOrder(params: {
 
       // Re-validate live item availability and pricing from Firestore
       const verifiedItems: OrderItem[] = [];
-      for (let i = 0; i < slicedItems.length; i += 1) {
-        const item = slicedItems[i];
+      for (let i = 0; i < orderItems.length; i += 1) {
+        const item = orderItems[i];
         const menuSnap = menuSnaps[i];
         if (!menuSnap.exists()) {
           throw new Error(`Item "${item.nameEn}" is no longer on the menu.`);
@@ -741,6 +746,19 @@ export async function placeOrder(params: {
 
     return orderRef.id;
   } catch (err) {
+    if (safeIdempotency && (err as { code?: string })?.code === 'permission-denied') {
+      const duplicateOrder = await getDoc(orderRef);
+      if (duplicateOrder.exists()) {
+        const existingOrder = duplicateOrder.data() as Order;
+        if (
+          existingOrder.idempotencyKey === safeIdempotency &&
+          existingOrder.restaurantId === params.restaurantId &&
+          existingOrder.customerUid === uid
+        ) {
+          return orderRef.id;
+        }
+      }
+    }
     if (err instanceof Error && !err.message.includes('permission')) {
       throw err;
     }
@@ -1653,7 +1671,6 @@ export async function createRestaurantWithOwner(params: {
           planId: params.planId,
           status: 'active',
           ownerUid,
-          ratingAvg: 4.8,
           ratingCount: 0,
           billingCycle: cycle,
           subscriptionStatus: isFree ? 'active' : 'trialing',

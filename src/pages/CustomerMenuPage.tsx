@@ -34,6 +34,7 @@ import {
   writeCustomerMenuCache,
 } from '../lib/menuCache';
 import { STORAGE_KEYS } from '../lib/mock';
+import { MAX_ORDER_LINE_ITEMS } from '../lib/orderLimits';
 import { calculateOrderTotals, formatRs } from '../lib/pricing';
 import { normalizeTableCode } from '../lib/qrUrl';
 import {
@@ -130,6 +131,10 @@ export const CustomerMenuPage: React.FC = () => {
   const [kitchenNote, setKitchenNote] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const orderSubmissionKeyRef = React.useRef<{
+    fingerprint: string;
+    key: string;
+  } | null>(null);
 
   const sessionId = useMemo(
     () => getOrCreateSessionId(restaurantSlug, normalizedTableLabel),
@@ -466,6 +471,10 @@ export const CustomerMenuPage: React.FC = () => {
 
   const handlePlaceOrder = async () => {
     if (!restaurant || restaurant.status !== 'active' || cart.length === 0 || submitting) return;
+    if (cart.length > MAX_ORDER_LINE_ITEMS) {
+      setSubmitError(t(lang, 'orderLineLimit'));
+      return;
+    }
     if (!isOnline) {
       setSubmitError(t(lang, 'offlineOrderBlocked'));
       return;
@@ -488,26 +497,39 @@ export const CustomerMenuPage: React.FC = () => {
         );
       }
       setTableDoc(resolvedTable);
+      const orderItems = cart.map((c) => ({
+        menuItemId: c.menuItemId,
+        nameEn: c.nameEn,
+        nameUr: c.nameUr,
+        price: c.unitPrice,
+        qty: c.qty,
+        ...(c.variant ? { variant: c.variant } : {}),
+        ...(c.addons.length > 0 ? { addons: c.addons } : {}),
+        ...(c.note ? { note: c.note } : {}),
+      }));
+      const fingerprint = JSON.stringify({
+        restaurantId: restaurant.id,
+        tableId: resolvedTable.id,
+        sessionId,
+        items: orderItems,
+        kitchenNote,
+      });
+      if (orderSubmissionKeyRef.current?.fingerprint !== fingerprint) {
+        orderSubmissionKeyRef.current = { fingerprint, key: crypto.randomUUID() };
+      }
+      const idempotencyKey = orderSubmissionKeyRef.current.key;
       const orderId = await placeOrder({
         restaurantId: restaurant.id,
         tableId: resolvedTable.id,
         tableLabel: resolvedTable.label,
         sessionId,
-        items: cart.map((c) => ({
-          menuItemId: c.menuItemId,
-          nameEn: c.nameEn,
-          nameUr: c.nameUr,
-          price: c.unitPrice,
-          qty: c.qty,
-          ...(c.variant ? { variant: c.variant } : {}),
-          ...(c.addons.length > 0 ? { addons: c.addons } : {}),
-          ...(c.note ? { note: c.note } : {}),
-        })),
+        items: orderItems,
         kitchenNote,
         source: 'qr',
         orderType: 'dine_in',
-        idempotencyKey: crypto.randomUUID(),
+        idempotencyKey,
       });
+      orderSubmissionKeyRef.current = null;
       setCart([]);
       setKitchenNote('');
       setCartOpen(false);
@@ -672,11 +694,19 @@ export const CustomerMenuPage: React.FC = () => {
               <MapPin className="w-4 h-4 shrink-0" />
               {restaurant.address}, {restaurant.city}
             </span>
-            <span aria-hidden="true">·</span>
-            <span className="inline-flex items-center gap-1 tabular-nums">
-              <Star className="w-4 h-4 text-forest dark:text-kiwi shrink-0" />
-              {restaurant.ratingAvg?.toFixed(1) || '4.8'} ({restaurant.ratingCount || 420})
-            </span>
+            {restaurant.ratingsEnabled &&
+              typeof restaurant.ratingAvg === 'number' &&
+              Number.isFinite(restaurant.ratingAvg) &&
+              typeof restaurant.ratingCount === 'number' &&
+              restaurant.ratingCount > 0 && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="inline-flex items-center gap-1 tabular-nums">
+                    <Star className="w-4 h-4 text-forest dark:text-kiwi shrink-0" />
+                    {restaurant.ratingAvg.toFixed(1)} ({restaurant.ratingCount})
+                  </span>
+                </>
+              )}
             <span aria-hidden="true">·</span>
             <span className="inline-flex items-center gap-1 tabular-nums">
               <Clock className="w-4 h-4 shrink-0" />
