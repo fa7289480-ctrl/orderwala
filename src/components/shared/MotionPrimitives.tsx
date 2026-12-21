@@ -143,7 +143,7 @@ export const BottomSheetModal: React.FC<BottomSheetModalProps> = ({
           animate={{ opacity: 1 }}
           exit={reduced ? undefined : { opacity: 0 }}
           transition={{ duration: reduced ? 0 : 0.18 }}
-          className={`fixed inset-0 z-50 overflow-y-auto bg-black/50 flex items-start justify-center p-4 ${
+          className={`fixed inset-0 z-50 overflow-y-auto bg-black/50 flex items-end justify-center sm:items-start sm:p-4 ${
             isPrintSheet ? '' : 'no-print'
           }`}
           onClick={onClose}
@@ -157,7 +157,7 @@ export const BottomSheetModal: React.FC<BottomSheetModalProps> = ({
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={reduced ? undefined : { opacity: 0, y: 12, scale: 0.98 }}
             transition={{ duration: reduced ? 0 : 0.22, ease: EASE_OUT }}
-            className={`bg-card border border-hairline rounded-[6px] w-full ${maxWidthClass} my-8 max-h-[90vh] overflow-y-auto ${
+            className={`bg-card border border-hairline rounded-t-[14px] sm:rounded-[6px] w-full ${maxWidthClass} sm:my-8 max-h-[92dvh] sm:max-h-[90vh] overflow-y-auto ${
               isPrintSheet ? 'print-sheet' : ''
             } ${className}`}
             onClick={(e) => e.stopPropagation()}

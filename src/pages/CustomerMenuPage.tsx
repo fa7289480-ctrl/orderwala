@@ -636,11 +636,13 @@ export const CustomerMenuPage: React.FC = () => {
       >
         <div className="container-customer py-4 space-y-3">
           <div className="flex items-start justify-between gap-2">
-            <BrandLogo
-              title={restaurant.name}
-              tagline={t(lang, 'brandTagline')}
-              logoUrl={restaurant.logoUrl}
-            />
+            <div className="min-w-0 flex-1">
+              <BrandLogo
+                title={restaurant.name}
+                tagline={t(lang, 'brandTagline')}
+                logoUrl={restaurant.logoUrl}
+              />
+            </div>
             <div className="flex items-center gap-2 shrink-0">
               <span className="min-h-[44px] px-3 py-2 border border-forest bg-forest text-white rounded-[6px] text-xs font-medium tabular-nums whitespace-nowrap inline-flex items-center">
                 {t(lang, 'tableLabel')} {displayTableLabel}

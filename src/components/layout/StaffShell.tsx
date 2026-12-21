@@ -478,7 +478,7 @@ export const StaffShell: React.FC<StaffShellProps> = ({
               className="btn-secondary px-3 text-xs hover:border-tomato hover:text-tomato"
             >
               <LogOut className="w-4 h-4 shrink-0" />
-              <span>Logout</span>
+              <span className="hidden sm:inline">Logout</span>
             </button>
           </div>
         </header>
@@ -547,9 +547,9 @@ export const StaffShell: React.FC<StaffShellProps> = ({
               role="status"
               className="mb-4 bg-sunshine/25 dark:bg-carrot/15 border border-carrot rounded-[6px] px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs text-ink no-print"
             >
-              <div className="flex items-center gap-2">
+              <div className="flex items-start gap-2 min-w-0 flex-1">
                 <MailCheck className="w-4 h-4 text-carrot shrink-0" />
-                <span>
+                <span className="min-w-0 break-words">
                   Your staff email (<strong>{firebaseUser?.email}</strong>) is not verified yet.
                 </span>
               </div>
