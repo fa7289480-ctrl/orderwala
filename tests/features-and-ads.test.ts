@@ -5,8 +5,67 @@ import {
   isValidHttpUrl,
   resolveRestaurantFeatures,
 } from '../src/lib/features';
-import { DEMO_PLANS, FREE_PLAN_TEMPLATE } from '../src/services/seedService';
-import type { BrandAd } from '../src/types/models';
+import type { BrandAd, Plan } from '../src/types/models';
+
+// Local test fixtures replacing the removed production seedService
+const FREE_PLAN_TEMPLATE: Plan = {
+  id: 'plan_free',
+  name: 'Free',
+  priceMonthly: 0,
+  priceYearly: 0,
+  maxTables: 10,
+  maxStaff: 3,
+  maxOrdersPerMonth: 200,
+  showAds: true,
+  hasKitchenDisplay: false,
+  hasWaiterDashboard: true,
+  hasInventory: false,
+  hasDelivery: false,
+  hasReservations: false,
+  hasLoyalty: false,
+  hasReports: false,
+  features: [],
+};
+
+const DEMO_PLANS: Plan[] = [
+  FREE_PLAN_TEMPLATE,
+  {
+    id: 'plan_basic',
+    name: 'Basic',
+    priceMonthly: 2999,
+    priceYearly: 29990,
+    maxTables: 25,
+    maxStaff: 10,
+    maxOrdersPerMonth: 2000,
+    showAds: false,
+    hasKitchenDisplay: true,
+    hasWaiterDashboard: true,
+    hasInventory: false,
+    hasDelivery: false,
+    hasReservations: false,
+    hasLoyalty: false,
+    hasReports: false,
+    features: [],
+  },
+  {
+    id: 'plan_pro',
+    name: 'Pro',
+    priceMonthly: 6999,
+    priceYearly: 69990,
+    maxTables: 100,
+    maxStaff: 50,
+    maxOrdersPerMonth: 10000,
+    showAds: false,
+    hasKitchenDisplay: true,
+    hasWaiterDashboard: true,
+    hasInventory: true,
+    hasDelivery: true,
+    hasReservations: true,
+    hasLoyalty: true,
+    hasReports: true,
+    features: [],
+  },
+];
 
 describe('Free Plan, Feature Toggles & Brand Ads', () => {
   it('defines a Rs 0 ad-supported Free Plan template inside DEMO_PLANS', () => {

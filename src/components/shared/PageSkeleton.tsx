@@ -34,3 +34,67 @@ export const ContentSkeleton: React.FC = () => (
     <div className="h-64 border border-hairline rounded-[6px] skeleton-shimmer" />
   </div>
 );
+
+interface EmptyStateProps {
+  icon?: React.ReactNode;
+  title: string;
+  description?: string;
+  action?: React.ReactNode;
+  className?: string;
+}
+
+export const EmptyState: React.FC<EmptyStateProps> = ({
+  icon,
+  title,
+  description,
+  action,
+  className = '',
+}) => (
+  <div
+    className={`bg-card border border-hairline rounded-[6px] p-8 text-center flex flex-col items-center justify-center gap-3 ${className}`}
+  >
+    {icon && (
+      <div className="w-11 h-11 rounded-[6px] bg-cream border border-hairline flex items-center justify-center text-muted">
+        {icon}
+      </div>
+    )}
+    <div className="space-y-1 max-w-sm">
+      <h3 className="font-display text-lg font-semibold text-ink">{title}</h3>
+      {description && <p className="text-sm text-muted leading-relaxed">{description}</p>}
+    </div>
+    {action && <div className="pt-1">{action}</div>}
+  </div>
+);
+
+interface ErrorStateProps {
+  title?: string;
+  message: string;
+  onRetry?: () => void;
+  className?: string;
+}
+
+export const ErrorState: React.FC<ErrorStateProps> = ({
+  title = 'Something went wrong',
+  message,
+  onRetry,
+  className = '',
+}) => (
+  <div
+    role="alert"
+    className={`bg-card border border-tomato/30 rounded-[6px] p-6 text-center flex flex-col items-center justify-center gap-3 ${className}`}
+  >
+    <div className="space-y-1 max-w-md">
+      <h3 className="font-display text-lg font-semibold text-tomato">{title}</h3>
+      <p className="text-sm text-muted leading-relaxed">{message}</p>
+    </div>
+    {onRetry && (
+      <button
+        type="button"
+        onClick={onRetry}
+        className="min-h-[40px] px-4 rounded-[6px] bg-forest text-white text-sm font-medium hover:bg-forest/90 active:scale-[0.97] transition-all focus-visible:outline-2 focus-visible:outline-forest"
+      >
+        Try again
+      </button>
+    )}
+  </div>
+);

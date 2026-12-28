@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Award, Bike, CalendarClock, Clock, MessageCircle, Plus, Trash2, Wallet } from 'lucide-react';
 import { formatRs } from '../../lib/pricing';
+import { hasExactTableReservationConflict } from '../../lib/reservations';
 import { todayDateKey } from '../../services/firestoreService';
 import {
   assignOrderRider,
@@ -148,17 +149,35 @@ export const OperationsModules: React.FC<OperationsModulesProps> = ({
   const handleAddReservation = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!resGuest.trim() || busy) return;
+    const reservationTime = Date.parse(resDateTime);
+    if (!Number.isFinite(reservationTime) || reservationTime <= Date.now()) {
+      onError('Choose a future date and time for the reservation.');
+      return;
+    }
+    const partySize = Number(resPartySize);
+    const table = tables.find((candidate) => candidate.id === resTableId);
+    if (!Number.isInteger(partySize) || partySize < 1 || partySize > 50) {
+      onError('Party size must be between 1 and 50.');
+      return;
+    }
+    if (table && partySize > table.seats) {
+      onError(`${table.label} seats up to ${table.seats} guests.`);
+      return;
+    }
+    if (hasExactTableReservationConflict(reservations, table?.id, resDateTime)) {
+      onError(`${table?.label} already has a reservation at that exact time.`);
+      return;
+    }
     setBusy(true);
     try {
-      const t = tables.find((tbl) => tbl.id === resTableId);
       await saveReservation({
         restaurantId: restaurant.id,
         guestName: resGuest,
         guestPhone: resPhone,
-        partySize: Number(resPartySize) || 2,
+        partySize,
         dateTimeIso: resDateTime,
-        tableId: t?.id,
-        tableLabel: t?.label,
+        tableId: table?.id,
+        tableLabel: table?.label,
         status: 'confirmed',
         notes: resNotes,
       });
@@ -385,14 +404,13 @@ export const OperationsModules: React.FC<OperationsModulesProps> = ({
                         aria-label={`Assign rider to order ${ord.orderNumber}`}
                         value={ord.riderId || ''}
                         onChange={(e) => {
-                          const r = riders.find((rd) => rd.id === e.target.value);
-                          if (!r) return;
+                          const rider = riders.find((rd) => rd.id === e.target.value);
+                          if (!rider) return;
                           void assignOrderRider({
                             orderId: ord.id,
-                            riderId: r.id,
-                            riderName: r.name,
+                            riderId: rider.id,
                           })
-                            .then(() => onFlash(`Assigned ${r.name} to #${ord.orderNumber}.`))
+                            .then(() => onFlash(`Assigned ${rider.name} to #${ord.orderNumber}.`))
                             .catch((err) => onError(err instanceof Error ? err.message : 'Unable to assign rider.'));
                         }}
                         className="input-field w-auto text-xs bg-card"

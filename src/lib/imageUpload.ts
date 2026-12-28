@@ -1,7 +1,7 @@
 export const MAX_IMAGE_STRING_LENGTH = 65000;
 export const MAX_RAW_UPLOAD_BYTES = 10 * 1024 * 1024; // 10 MB
 
-export type ImageUploadPreset = 'dish' | 'logo';
+export type ImageUploadPreset = 'dish' | 'logo' | 'payment-qr';
 
 const DATA_IMAGE_REGEX = /^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/;
 
@@ -63,7 +63,7 @@ export async function compressImageFileToDataUrl(
   }
 
   const maxChars = 60000;
-  const maxDimension = preset === 'logo' ? 256 : 420;
+  const maxDimension = preset === 'logo' ? 256 : preset === 'payment-qr' ? 320 : 420;
   const objectUrl = URL.createObjectURL(file);
 
   try {
@@ -88,7 +88,7 @@ export async function compressImageFileToDataUrl(
     }
 
     // 3. Fallback to JPEG on white background at progressive scales/qualities
-    const dimensions = preset === 'logo' ? [maxDimension, 192] : [maxDimension, 320];
+    const dimensions = preset === 'logo' ? [maxDimension, 192] : preset === 'payment-qr' ? [320, 256, 192] : [maxDimension, 320];
     for (const dim of dimensions) {
       const jpegCanvas = renderScaledCanvas(img, dim, true);
       for (const q of [0.82, 0.7, 0.58, 0.45]) {

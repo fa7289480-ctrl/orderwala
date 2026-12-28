@@ -28,11 +28,14 @@ import {
 import { formatFirebaseAuthError } from '../lib/authErrors';
 import { handleFirestoreError, OperationType } from '../lib/firestoreError';
 import { isValidHttpUrl, PLAN_FEATURE_KEYS } from '../lib/features';
+import { normalizeOrderIdempotencyKey } from '../lib/orderIdempotency';
 import { calculateOrderTotals } from '../lib/pricing';
+import { assertOrderLineItemLimit } from '../lib/orderLimits';
 import { STORAGE_KEYS } from '../lib/mock';
 import { defaultPaymentProvider } from '../lib/paymentProvider';
 import { isValidImageUrlInput, MAX_IMAGE_STRING_LENGTH } from '../lib/imageUpload';
 import { buildTableQrUrl, matchTableByLabel } from '../lib/qrUrl';
+import { DEFAULT_PAYMENT_METHODS } from '../types/models';
 import type {
   AuditLog,
   BillingCycle,
@@ -50,6 +53,7 @@ import type {
   OrderStatus,
   OrderType,
   PaymentMethod,
+  PaymentMethodConfig,
   Plan,
   PlanFeatureFlags,
   Recipe,
@@ -129,6 +133,24 @@ export function subscribeRestaurantById(
         return;
       }
       cb({ id: snap.id, ...(snap.data() as Omit<Restaurant, 'id'>) });
+    },
+    (err) => {
+      if (isTransientFirestoreOfflineError(err)) return;
+      handleFirestoreError(err, OperationType.GET, path);
+    }
+  );
+}
+
+export function subscribeRestaurantPaymentSettings(
+  restaurantId: string,
+  cb: (methods: PaymentMethodConfig[]) => void
+): Unsubscribe {
+  const path = `restaurantPaymentSettings/${restaurantId}`;
+  return onSnapshot(
+    doc(requireDb(), 'restaurantPaymentSettings', restaurantId),
+    (snap) => {
+      const data = snap.exists() ? snap.data() as { paymentMethods?: PaymentMethodConfig[] } : null;
+      cb(data?.paymentMethods?.length ? data.paymentMethods : DEFAULT_PAYMENT_METHODS);
     },
     (err) => {
       if (isTransientFirestoreOfflineError(err)) return;
@@ -531,9 +553,10 @@ export async function placeOrder(params: {
   const uid = requireAuth().currentUser?.uid;
   if (!uid) throw new Error('Authentication session is required to place an order.');
   if (params.items.length === 0) throw new Error('Cannot place an empty order.');
+  assertOrderLineItemLimit(params.items);
 
   const resolvedOrderType: OrderType = params.orderType || 'dine_in';
-  const safeIdempotency = (params.idempotencyKey || '').trim().slice(0, 128);
+  const safeIdempotency = normalizeOrderIdempotencyKey(params.idempotencyKey) || '';
   if (safeIdempotency && activeIdempotencyInFlight.has(safeIdempotency)) {
     throw new Error('Order submission is already in progress.');
   }
@@ -558,7 +581,9 @@ export async function placeOrder(params: {
   const monthlyCounterRef = doc(requireDb(), 'counters', monthlyCounterId);
   const restRef = doc(requireDb(), 'restaurants', params.restaurantId);
   const tableRef = doc(requireDb(), 'tables', params.tableId);
-  const orderRef = doc(collection(requireDb(), 'orders'));
+  const orderRef = safeIdempotency
+    ? doc(requireDb(), 'orders', safeIdempotency)
+    : doc(collection(requireDb(), 'orders'));
 
   try {
     await runTransaction(requireDb(), async (tx) => {
@@ -587,9 +612,9 @@ export async function placeOrder(params: {
         tx.get(monthlyCounterRef),
       ]);
 
-      const slicedItems = params.items.slice(0, 20);
+      const orderItems = params.items;
       const menuSnaps = await Promise.all(
-        slicedItems.map((item) => tx.get(doc(requireDb(), 'menuItems', item.menuItemId)))
+        orderItems.map((item) => tx.get(doc(requireDb(), 'menuItems', item.menuItemId)))
       );
 
       if (resolvedOrderType === 'dine_in') {
@@ -610,8 +635,8 @@ export async function placeOrder(params: {
 
       // Re-validate live item availability and pricing from Firestore
       const verifiedItems: OrderItem[] = [];
-      for (let i = 0; i < slicedItems.length; i += 1) {
-        const item = slicedItems[i];
+      for (let i = 0; i < orderItems.length; i += 1) {
+        const item = orderItems[i];
         const menuSnap = menuSnaps[i];
         if (!menuSnap.exists()) {
           throw new Error(`Item "${item.nameEn}" is no longer on the menu.`);
@@ -721,6 +746,19 @@ export async function placeOrder(params: {
 
     return orderRef.id;
   } catch (err) {
+    if (safeIdempotency && (err as { code?: string })?.code === 'permission-denied') {
+      const duplicateOrder = await getDoc(orderRef);
+      if (duplicateOrder.exists()) {
+        const existingOrder = duplicateOrder.data() as Order;
+        if (
+          existingOrder.idempotencyKey === safeIdempotency &&
+          existingOrder.restaurantId === params.restaurantId &&
+          existingOrder.customerUid === uid
+        ) {
+          return orderRef.id;
+        }
+      }
+    }
     if (err instanceof Error && !err.message.includes('permission')) {
       throw err;
     }
@@ -1042,6 +1080,9 @@ export async function closeTableAndPay(params: {
   table: DiningTable;
   ordersToClose: Order[];
   paymentMethod: Exclude<PaymentMethod, 'unpaid'>;
+  paymentMethodLabel?: string;
+  paymentMethodType?: 'cash' | 'digital';
+  paidBy?: { uid: string; name: string };
   loyaltyAccountId?: string;
   pointsRedeemed?: number;
   openDrawerId?: string;
@@ -1051,7 +1092,7 @@ export async function closeTableAndPay(params: {
     ? doc(requireDb(), 'loyaltyAccounts', params.loyaltyAccountId)
     : null;
   const drawerRef =
-    params.paymentMethod === 'cash' && params.openDrawerId
+    (params.paymentMethodType === 'cash' || params.paymentMethod === 'cash') && params.openDrawerId
       ? doc(requireDb(), 'cashDrawers', params.openDrawerId)
       : null;
 
@@ -1089,6 +1130,8 @@ export async function closeTableAndPay(params: {
           status: 'completed',
           paymentStatus: 'paid',
           paymentMethod: params.paymentMethod,
+          paymentMethodLabel: params.paymentMethodLabel || params.paymentMethod,
+          ...(params.paidBy ? { paidByUid: params.paidBy.uid, paidByName: params.paidBy.name, paymentVerifiedAt: serverTimestamp() } : {}),
           completedAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
           ...(params.loyaltyAccountId && !firstUpdated
@@ -1176,35 +1219,46 @@ export async function saveMenuItem(
   if (trimmedImage && !isValidImageUrlInput(trimmedImage)) {
     throw new Error('Dish photo must be an uploaded image or a valid http(s) URL.');
   }
-  const ref = item.id ? doc(requireDb(), 'menuItems', item.id) : doc(collection(requireDb(), 'menuItems'));
+  const db = requireDb();
+  const ref = item.id ? doc(db, 'menuItems', item.id) : doc(collection(db, 'menuItems'));
+  const menuItemData = {
+    restaurantId: item.restaurantId,
+    categoryId: item.categoryId,
+    nameEn: item.nameEn.trim().slice(0, 100),
+    nameUr: item.nameUr.trim().slice(0, 100),
+    descriptionEn: item.descriptionEn.trim().slice(0, 220),
+    descriptionUr: item.descriptionUr.trim().slice(0, 220),
+    price: Math.max(0, Math.round(item.price)),
+    ...(trimmedImage ? { imageUrl: trimmedImage.slice(0, MAX_IMAGE_STRING_LENGTH) } : {}),
+    popular: item.popular,
+    available: item.available,
+    prepTimeMin: Math.max(1, Math.min(180, Math.round(item.prepTimeMin))),
+    spiceLevel: item.spiceLevel,
+    variants: item.variants.slice(0, 10),
+    addons: item.addons.slice(0, 10),
+    sortOrder: Math.round(item.sortOrder),
+  };
   try {
-    await setDoc(ref, {
-      restaurantId: item.restaurantId,
-      categoryId: item.categoryId,
-      nameEn: item.nameEn.trim().slice(0, 100),
-      nameUr: item.nameUr.trim().slice(0, 100),
-      descriptionEn: item.descriptionEn.trim().slice(0, 220),
-      descriptionUr: item.descriptionUr.trim().slice(0, 220),
-      price: Math.max(0, Math.round(item.price)),
-      ...(trimmedImage ? { imageUrl: trimmedImage.slice(0, MAX_IMAGE_STRING_LENGTH) } : {}),
-      popular: item.popular,
-      available: item.available,
-      prepTimeMin: Math.max(1, Math.min(180, Math.round(item.prepTimeMin))),
-      spiceLevel: item.spiceLevel,
-      variants: item.variants.slice(0, 10),
-      addons: item.addons.slice(0, 10),
-      sortOrder: Math.round(item.sortOrder),
-    });
-    if (actor) {
-      await writeAuditLog({
-        restaurantId: item.restaurantId,
-        action: item.id ? 'menu_item_updated' : 'menu_item_created',
-        target: item.nameEn,
-        details: `Price Rs ${Math.round(item.price)}, available=${item.available}`,
-        actorName: actor.name,
-        actorRole: actor.role,
+    const batch = writeBatch(db);
+    batch.set(ref, menuItemData);
+
+    const auth = actor ? requireAuth() : null;
+    const uid = auth?.currentUser?.uid;
+    if (actor && uid) {
+      const logRef = doc(collection(db, 'auditLog'));
+      batch.set(logRef, {
+        restaurantId: item.restaurantId.slice(0, 128),
+        actorUid: uid,
+        actorName: (actor.name || auth.currentUser?.email || 'Staff').slice(0, 100),
+        actorRole: (actor.role || 'staff').slice(0, 30),
+        action: (item.id ? 'menu_item_updated' : 'menu_item_created').slice(0, 100),
+        target: item.nameEn.slice(0, 120),
+        details: `Price Rs ${Math.round(item.price)}, available=${item.available}`.slice(0, 400),
+        createdAt: serverTimestamp(),
       });
     }
+
+    await batch.commit();
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, `menuItems/${ref.id}`);
   }
@@ -1432,6 +1486,53 @@ export async function cancelOrderWithAudit(params: {
   }
 }
 
+export async function updateRestaurantPaymentSettings(
+  restaurantId: string,
+  methods: PaymentMethodConfig[]
+): Promise<void> {
+  if (methods.length < 1 || methods.length > 20) {
+    throw new Error('Configure between 1 and 20 payment methods.');
+  }
+  if (!methods.some((method) => method.enabled)) {
+    throw new Error('Enable at least one payment method.');
+  }
+  const totalQrChars = methods.reduce((sum, method) => sum + (method.qrImageUrl || '').length, 0);
+  if (totalQrChars > 400000) {
+    throw new Error('Combined payment QR images are too large. Use smaller QR images.');
+  }
+  const ids = new Set<string>();
+  const cleanMethods = methods.map((method) => {
+    const id = String(method.id || '').trim().toLowerCase().replace(/[^a-z0-9_-]/g, '-').slice(0, 48);
+    const label = String(method.label || '').trim().slice(0, 40);
+    if (!id || !label || ids.has(id)) throw new Error('Each payment method needs a unique ID and name.');
+    ids.add(id);
+    const qrImageUrl = (method.qrImageUrl || '').trim();
+    if (qrImageUrl && !isValidImageUrlInput(qrImageUrl)) {
+      throw new Error('Payment QR must be an uploaded image or a valid http(s) URL.');
+    }
+    return {
+      ...method,
+      id,
+      label,
+      accountTitle: (method.accountTitle || '').slice(0, 100),
+      accountNumber: (method.accountNumber || '').slice(0, 100),
+      iban: (method.iban || '').slice(0, 100),
+      instructions: (method.instructions || '').slice(0, 240),
+      qrImageUrl: qrImageUrl.slice(0, MAX_IMAGE_STRING_LENGTH),
+    };
+  });
+  const path = `restaurantPaymentSettings/${restaurantId}`;
+  try {
+    await setDoc(doc(requireDb(), 'restaurantPaymentSettings', restaurantId), {
+      restaurantId,
+      paymentMethods: cleanMethods,
+      updatedAt: serverTimestamp(),
+    }, { merge: true });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
 export async function updateRestaurantSettings(
   restaurantId: string,
   updates: Partial<
@@ -1570,7 +1671,6 @@ export async function createRestaurantWithOwner(params: {
           planId: params.planId,
           status: 'active',
           ownerUid,
-          ratingAvg: 4.8,
           ratingCount: 0,
           billingCycle: cycle,
           subscriptionStatus: isFree ? 'active' : 'trialing',

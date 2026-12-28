@@ -157,10 +157,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, [loadUserProfile]);
 
   const retryProfileLoad = useCallback(async (): Promise<void> => {
-    if (!requireAuth().currentUser || requireAuth().currentUser.isAnonymous) return;
+    const currentUser = requireAuth().currentUser;
+    if (!currentUser || currentUser.isAnonymous) return;
     setLoading(true);
     try {
-      await loadUserProfile(requireAuth().currentUser);
+      await loadUserProfile(currentUser);
     } catch {
       // connectionError already recorded in loadUserProfile
     } finally {
@@ -211,10 +212,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const resendVerificationEmail = async (): Promise<void> => {
-    if (!requireAuth().currentUser || requireAuth().currentUser.isAnonymous) {
+    const currentUser = requireAuth().currentUser;
+    if (!currentUser || currentUser.isAnonymous) {
       throw new Error('Sign in with a staff account first.');
     }
-    await sendEmailVerification(requireAuth().currentUser!);
+    await sendEmailVerification(currentUser);
   };
 
   const ensureAnonymousCustomer = useCallback(async (): Promise<User | null> => {

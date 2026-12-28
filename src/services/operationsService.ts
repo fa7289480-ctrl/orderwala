@@ -372,6 +372,19 @@ export async function saveReservation(
 ): Promise<string> {
   const ref = item.id ? doc(requireDb(), 'reservations', item.id) : doc(collection(requireDb(), 'reservations'));
   try {
+    if (!item.id && item.tableId) {
+      const existingReservations = await getDocs(
+        query(
+          collection(requireDb(), 'reservations'),
+          where('restaurantId', '==', item.restaurantId),
+          where('tableId', '==', item.tableId),
+          where('dateTimeIso', '==', item.dateTimeIso)
+        )
+      );
+      if (existingReservations.docs.some((reservation) => reservation.data().status !== 'cancelled')) {
+        throw new Error('That table already has a reservation at the selected time.');
+      }
+    }
     await setDoc(ref, {
       restaurantId: item.restaurantId,
       guestName: item.guestName.trim().slice(0, 100),
@@ -457,25 +470,49 @@ export async function deleteDeliveryRider(id: string): Promise<void> {
 export async function assignOrderRider(params: {
   orderId: string;
   riderId: string;
-  riderName: string;
 }): Promise<void> {
   const orderRef = doc(requireDb(), 'orders', params.orderId);
+  const riderRef = doc(requireDb(), 'deliveryRiders', params.riderId);
   try {
     await runTransaction(requireDb(), async (tx) => {
-      const snap = await tx.get(orderRef);
-      if (!snap.exists()) throw new Error('Order not found.');
-      const order = snap.data() as Order;
+      const [orderSnap, riderSnap] = await Promise.all([tx.get(orderRef), tx.get(riderRef)]);
+      if (!orderSnap.exists()) throw new Error('Order not found.');
+      if (!riderSnap.exists()) throw new Error('Delivery rider not found.');
+      const order = orderSnap.data() as Order;
+      const rider = riderSnap.data() as DeliveryRider;
       if (order.orderType !== 'delivery') {
         throw new Error('Riders can only be assigned to delivery orders.');
       }
       if (order.status === 'cancelled' || order.status === 'completed') {
         throw new Error('Cannot assign a rider to a closed order.');
       }
+      if (rider.restaurantId !== order.restaurantId) {
+        throw new Error('Delivery rider does not belong to this restaurant.');
+      }
+      if (rider.status !== 'available' && order.riderId !== riderRef.id) {
+        throw new Error('Selected delivery rider is not available.');
+      }
+
+      const previousRiderRef =
+        order.riderId && order.riderId !== riderRef.id
+          ? doc(requireDb(), 'deliveryRiders', order.riderId)
+          : null;
+      const previousRiderSnap = previousRiderRef ? await tx.get(previousRiderRef) : null;
+
       tx.update(orderRef, {
-        riderId: params.riderId.slice(0, 128),
-        riderName: params.riderName.trim().slice(0, 100),
+        riderId: riderRef.id,
+        riderName: rider.name.slice(0, 100),
         updatedAt: serverTimestamp(),
       });
+      tx.update(riderRef, { status: 'busy' });
+      if (
+        previousRiderRef &&
+        previousRiderSnap?.exists() &&
+        previousRiderSnap.data().restaurantId === order.restaurantId &&
+        previousRiderSnap.data().status === 'busy'
+      ) {
+        tx.update(previousRiderRef, { status: 'available' });
+      }
     });
   } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, `orders/${params.orderId}`);

@@ -1,5 +1,6 @@
 import { deleteApp, initializeApp, type FirebaseApp } from 'firebase/app';
 import {
+  connectAuthEmulator,
   createUserWithEmailAndPassword,
   deleteUser,
   getAuth,
@@ -8,6 +9,7 @@ import {
 } from 'firebase/auth';
 import {
   doc,
+  connectFirestoreEmulator,
   getDocFromServer,
   getFirestore,
   initializeFirestore,
@@ -93,7 +95,7 @@ function createFirestoreInstance(firebaseApp: FirebaseApp): Firestore {
       dbId
     );
   } catch {
-    return getFirestore(firebaseApp, dbId);
+    return dbId ? getFirestore(firebaseApp, dbId) : getFirestore(firebaseApp);
   }
 }
 
@@ -109,6 +111,13 @@ if (app) {
   } catch (err) {
     console.error('[OrderWala] Auth init failed:', err);
     authInstance = null;
+  }
+
+  if (import.meta.env.DEV && readEnv('VITE_FIREBASE_USE_EMULATORS') === 'true') {
+    if (dbInstance) connectFirestoreEmulator(dbInstance, '127.0.0.1', 8080);
+    if (authInstance) {
+      connectAuthEmulator(authInstance, 'http://127.0.0.1:9099', { disableWarnings: true });
+    }
   }
 }
 

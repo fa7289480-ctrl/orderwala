@@ -34,6 +34,7 @@ import {
   writeCustomerMenuCache,
 } from '../lib/menuCache';
 import { STORAGE_KEYS } from '../lib/mock';
+import { MAX_ORDER_LINE_ITEMS } from '../lib/orderLimits';
 import { calculateOrderTotals, formatRs } from '../lib/pricing';
 import { normalizeTableCode } from '../lib/qrUrl';
 import {
@@ -95,16 +96,16 @@ export const CustomerMenuPage: React.FC = () => {
   );
 
   const [restaurant, setRestaurant] = useState<Restaurant | null | undefined>(() =>
-    !isOnline && initialCached ? initialCached.restaurant : undefined
+    initialCached ? initialCached.restaurant : undefined
   );
   const [categories, setCategories] = useState<Category[]>(() =>
-    !isOnline && initialCached ? initialCached.categories : []
+    initialCached ? initialCached.categories : []
   );
   const [menuItems, setMenuItems] = useState<MenuItem[]>(() =>
-    !isOnline && initialCached ? initialCached.menuItems : []
+    initialCached ? initialCached.menuItems : []
   );
   const [tableDoc, setTableDoc] = useState<DiningTable | null>(() =>
-    !isOnline && initialCached ? (initialCached.table ?? null) : null
+    initialCached ? (initialCached.table ?? null) : null
   );
   const [plan, setPlan] = useState<Plan | null>(null);
   const [brandAds, setBrandAds] = useState<BrandAd[]>([]);
@@ -130,6 +131,10 @@ export const CustomerMenuPage: React.FC = () => {
   const [kitchenNote, setKitchenNote] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const orderSubmissionKeyRef = React.useRef<{
+    fingerprint: string;
+    key: string;
+  } | null>(null);
 
   const sessionId = useMemo(
     () => getOrCreateSessionId(restaurantSlug, normalizedTableLabel),
@@ -466,6 +471,10 @@ export const CustomerMenuPage: React.FC = () => {
 
   const handlePlaceOrder = async () => {
     if (!restaurant || restaurant.status !== 'active' || cart.length === 0 || submitting) return;
+    if (cart.length > MAX_ORDER_LINE_ITEMS) {
+      setSubmitError(t(lang, 'orderLineLimit'));
+      return;
+    }
     if (!isOnline) {
       setSubmitError(t(lang, 'offlineOrderBlocked'));
       return;
@@ -488,26 +497,39 @@ export const CustomerMenuPage: React.FC = () => {
         );
       }
       setTableDoc(resolvedTable);
+      const orderItems = cart.map((c) => ({
+        menuItemId: c.menuItemId,
+        nameEn: c.nameEn,
+        nameUr: c.nameUr,
+        price: c.unitPrice,
+        qty: c.qty,
+        ...(c.variant ? { variant: c.variant } : {}),
+        ...(c.addons.length > 0 ? { addons: c.addons } : {}),
+        ...(c.note ? { note: c.note } : {}),
+      }));
+      const fingerprint = JSON.stringify({
+        restaurantId: restaurant.id,
+        tableId: resolvedTable.id,
+        sessionId,
+        items: orderItems,
+        kitchenNote,
+      });
+      if (orderSubmissionKeyRef.current?.fingerprint !== fingerprint) {
+        orderSubmissionKeyRef.current = { fingerprint, key: crypto.randomUUID() };
+      }
+      const idempotencyKey = orderSubmissionKeyRef.current.key;
       const orderId = await placeOrder({
         restaurantId: restaurant.id,
         tableId: resolvedTable.id,
         tableLabel: resolvedTable.label,
         sessionId,
-        items: cart.map((c) => ({
-          menuItemId: c.menuItemId,
-          nameEn: c.nameEn,
-          nameUr: c.nameUr,
-          price: c.unitPrice,
-          qty: c.qty,
-          ...(c.variant ? { variant: c.variant } : {}),
-          ...(c.addons.length > 0 ? { addons: c.addons } : {}),
-          ...(c.note ? { note: c.note } : {}),
-        })),
+        items: orderItems,
         kitchenNote,
         source: 'qr',
         orderType: 'dine_in',
-        idempotencyKey: crypto.randomUUID(),
+        idempotencyKey,
       });
+      orderSubmissionKeyRef.current = null;
       setCart([]);
       setKitchenNote('');
       setCartOpen(false);
@@ -636,11 +658,13 @@ export const CustomerMenuPage: React.FC = () => {
       >
         <div className="container-customer py-4 space-y-3">
           <div className="flex items-start justify-between gap-2">
-            <BrandLogo
-              title={restaurant.name}
-              tagline={t(lang, 'brandTagline')}
-              logoUrl={restaurant.logoUrl}
-            />
+            <div className="min-w-0 flex-1">
+              <BrandLogo
+                title={restaurant.name}
+                tagline={t(lang, 'brandTagline')}
+                logoUrl={restaurant.logoUrl}
+              />
+            </div>
             <div className="flex items-center gap-2 shrink-0">
               <span className="min-h-[44px] px-3 py-2 border border-forest bg-forest text-white rounded-[6px] text-xs font-medium tabular-nums whitespace-nowrap inline-flex items-center">
                 {t(lang, 'tableLabel')} {displayTableLabel}
@@ -670,11 +694,19 @@ export const CustomerMenuPage: React.FC = () => {
               <MapPin className="w-4 h-4 shrink-0" />
               {restaurant.address}, {restaurant.city}
             </span>
-            <span aria-hidden="true">·</span>
-            <span className="inline-flex items-center gap-1 tabular-nums">
-              <Star className="w-4 h-4 text-forest dark:text-kiwi shrink-0" />
-              {restaurant.ratingAvg?.toFixed(1) || '4.8'} ({restaurant.ratingCount || 420})
-            </span>
+            {restaurant.ratingsEnabled &&
+              typeof restaurant.ratingAvg === 'number' &&
+              Number.isFinite(restaurant.ratingAvg) &&
+              typeof restaurant.ratingCount === 'number' &&
+              restaurant.ratingCount > 0 && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="inline-flex items-center gap-1 tabular-nums">
+                    <Star className="w-4 h-4 text-forest dark:text-kiwi shrink-0" />
+                    {restaurant.ratingAvg.toFixed(1)} ({restaurant.ratingCount})
+                  </span>
+                </>
+              )}
             <span aria-hidden="true">·</span>
             <span className="inline-flex items-center gap-1 tabular-nums">
               <Clock className="w-4 h-4 shrink-0" />
@@ -816,6 +848,75 @@ export const CustomerMenuPage: React.FC = () => {
           />
         )}
         {resolvedFeatures.showAds && <NetworkAdSlot />}
+
+        {/* Chef's Specials / Featured Dishes Strip */}
+        {!search && activeCatId === 'all' && (() => {
+          const featured = menuItems
+            .filter((m) => m.available && Boolean(m.imageUrl))
+            .slice(0, 4);
+          if (featured.length === 0) return null;
+          return (
+            <section aria-label={lang === 'ur' ? 'خصوصی پکوان' : "Chef's Specials"} className="space-y-2.5">
+              <div className="flex items-center justify-between">
+                <h2 className="font-display text-base font-semibold text-ink">
+                  {lang === 'ur' ? '✨ خصوصی پکوان' : "✨ Chef's Specials"}
+                </h2>
+                <span className="text-xs text-muted">
+                  {lang === 'ur' ? 'تازہ تیار' : 'Freshly prepared'}
+                </span>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                {featured.map((item) => {
+                  const qty = simpleQtyForItem(item.id);
+                  return (
+                    <div
+                      key={`feat-${item.id}`}
+                      className="bg-card border border-hairline rounded-[8px] overflow-hidden flex flex-col justify-between"
+                    >
+                      <div className="relative">
+                        <SafeImage
+                          src={item.imageUrl}
+                          alt={lang === 'ur' && item.nameUr ? item.nameUr : item.nameEn}
+                          className="w-full h-24 sm:h-28"
+                          zoomOnHover
+                        />
+                        {qty > 1 && (
+                          <span
+                            key={qty}
+                            aria-hidden="true"
+                            className="food-badge-pop absolute top-1 end-1 min-w-7 min-h-7 px-1.5 rounded-full bg-forest text-white text-[11px] font-semibold tabular-nums inline-flex items-center justify-center shadow-sm"
+                          >
+                            ×{qty}
+                          </span>
+                        )}
+                      </div>
+                      <div className="p-2.5 space-y-1.5 flex-1 flex flex-col justify-between">
+                        <div>
+                          <div className="text-xs font-semibold text-ink line-clamp-1">
+                            {lang === 'ur' && item.nameUr ? item.nameUr : item.nameEn}
+                          </div>
+                          <div className="text-xs font-semibold text-forest dark:text-sunshine tabular-nums">
+                            {formatRs(item.price)}
+                          </div>
+                        </div>
+                        {!isOrderingPaused && (
+                          <button
+                            type="button"
+                            onClick={() => addDirectItem(item)}
+                            className="btn-secondary w-full min-h-[44px] text-[11px] font-semibold bg-cream"
+                          >
+                            {t(lang, 'add')}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          );
+        })()}
+
         {filteredItems.length === 0 ? (
           <motion.div
             initial={reduced ? false : { opacity: 0, y: 8 }}
@@ -849,8 +950,7 @@ export const CustomerMenuPage: React.FC = () => {
                   <motion.article
                     key={item.id}
                     layout="position"
-                    whileHover={reduced ? undefined : { y: -2, scale: 1.003 }}
-                    whileTap={reduced ? undefined : { scale: 0.995 }}
+                    whileHover={reduced ? undefined : { y: -3 }}
                     initial={reduced ? false : { opacity: 0, y: 8 }}
                     animate={{ opacity: 1, y: 0 }}
                     exit={reduced ? undefined : { opacity: 0, scale: 0.98 }}
@@ -869,6 +969,7 @@ export const CustomerMenuPage: React.FC = () => {
                         transition={{ duration: reduced ? 0 : 0.2, ease: EASE_OUT }}
                         className="shrink-0 self-start overflow-hidden rounded-[6px]"
                       >
+                      <div className="relative w-20 h-20 shrink-0">
                         <SafeImage
                           src={item.imageUrl}
                           alt={lang === 'ur' && item.nameUr ? item.nameUr : item.nameEn}
@@ -876,6 +977,18 @@ export const CustomerMenuPage: React.FC = () => {
                           className="menu-food-image w-20 h-20 rounded-[6px] object-cover border border-hairline bg-cream"
                         />
                       </motion.div>
+                          className="menu-food-image w-20 h-20 rounded-[6px] object-cover border border-hairline shrink-0 bg-cream"
+                        />
+                        {qty > 1 && (
+                          <span
+                            key={qty}
+                            aria-hidden="true"
+                            className="food-badge-pop absolute top-1 end-1 min-w-7 min-h-7 px-1.5 rounded-full bg-forest text-white text-[11px] font-semibold tabular-nums inline-flex items-center justify-center shadow-sm"
+                          >
+                            ×{qty}
+                          </span>
+                        )}
+                      </div>
                     )}
                     <div className="flex-1 min-w-0 flex flex-col justify-between gap-3">
                       <div className="space-y-1">
@@ -977,6 +1090,40 @@ export const CustomerMenuPage: React.FC = () => {
             </AnimatePresence>
           </motion.div>
         )}
+
+        {/* Restaurant Info & Opening Hours */}
+        <section
+          aria-label={lang === 'ur' ? 'ریسٹورنٹ کی معلومات' : 'Restaurant Information'}
+          className="bg-card border border-hairline rounded-[8px] p-4 sm:p-5 space-y-2.5"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-dashed border-hairline pb-2.5">
+            <h2 className="font-display text-base font-semibold text-ink">{restaurant.name}</h2>
+            {restaurant.openingHours && (
+              <span className="inline-flex items-center gap-1.5 text-xs text-forest dark:text-sunshine font-medium">
+                <Clock className="w-3.5 h-3.5" />
+                {restaurant.openingHours}
+              </span>
+            )}
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs text-muted">
+            {(restaurant.address || restaurant.city) && (
+              <div>
+                <span className="font-medium text-ink">
+                  {lang === 'ur' ? 'پتہ: ' : 'Address: '}
+                </span>
+                {[restaurant.address, restaurant.city].filter(Boolean).join(', ')}
+              </div>
+            )}
+            {restaurant.phone && (
+              <div>
+                <span className="font-medium text-ink">
+                  {lang === 'ur' ? 'فون: ' : 'Phone: '}
+                </span>
+                <span dir="ltr" className="tabular-nums">{restaurant.phone}</span>
+              </div>
+            )}
+          </div>
+        </section>
       </main>
 
       <div className="container-customer mt-6 border-t border-hairline">

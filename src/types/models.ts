@@ -6,12 +6,32 @@ export type BillingCycle = 'monthly' | 'yearly';
 export type TableStatus = 'free' | 'occupied' | 'needs_bill';
 export type OrderStatus = 'received' | 'preparing' | 'ready' | 'served' | 'completed' | 'cancelled';
 export type PaymentStatus = 'unpaid' | 'paid';
-export type PaymentMethod = 'unpaid' | 'cash' | 'card' | 'jazzcash' | 'easypaisa';
+export type PaymentMethod = 'unpaid' | 'cash' | 'card' | 'jazzcash' | 'easypaisa' | `custom-${string}`;
 export type OrderSource = 'qr' | 'waiter' | 'pos';
 export type OrderType = 'dine_in' | 'takeaway' | 'delivery';
 export type RefundStatus = 'none' | 'partial' | 'full';
 export type ServiceRequestType = 'call_waiter' | 'request_bill' | 'water';
 export type SpiceLevel = 'none' | 'mild' | 'medium' | 'hot';
+
+export interface PaymentMethodConfig {
+  id: string;
+  label: string;
+  type: 'cash' | 'digital';
+  enabled: boolean;
+  isBuiltIn?: boolean;
+  accountTitle?: string;
+  accountNumber?: string;
+  iban?: string;
+  instructions?: string;
+  qrImageUrl?: string;
+}
+
+export const DEFAULT_PAYMENT_METHODS: PaymentMethodConfig[] = [
+  { id: 'cash', label: 'Cash', type: 'cash', enabled: true, isBuiltIn: true },
+  { id: 'card', label: 'Card', type: 'digital', enabled: true, isBuiltIn: true },
+  { id: 'jazzcash', label: 'JazzCash', type: 'digital', enabled: true, isBuiltIn: true },
+  { id: 'easypaisa', label: 'Easypaisa', type: 'digital', enabled: true, isBuiltIn: true },
+];
 
 export interface NotificationSettings {
   whatsappBusinessNumber?: string;
@@ -148,6 +168,10 @@ export interface Order {
   status: OrderStatus;
   paymentStatus: PaymentStatus;
   paymentMethod: PaymentMethod;
+  paymentMethodLabel?: string;
+  paidByUid?: string;
+  paidByName?: string;
+  paymentVerifiedAt?: unknown;
   source: OrderSource;
   orderType?: OrderType;
   customerName?: string;

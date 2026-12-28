@@ -3,8 +3,7 @@ import { Link, useLocation } from 'react-router-dom';
 import { LogOut, Moon, Sun } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
-import { DEMO_RESTAURANT_SLUG } from '../../services/seedService';
-import { PLATFORM_NAME, restaurant as mockRestaurant } from '../../lib/mock';
+import { PLATFORM_NAME } from '../../lib/mock';
 import { BrandLogo } from './BrandLogo';
 import { OfflineBanner } from './OfflineBanner';
 import { PWAInstallButton } from './PWAInstallButton';
@@ -24,7 +23,7 @@ export const StaffTopBar: React.FC<StaffTopBarProps> = ({ restaurantName, logoUr
     { to: '/waiter', label: 'Waiter', roles: ['waiter', 'cashier', 'owner', 'super_admin'] },
     { to: '/admin', label: 'Admin', roles: ['owner', 'super_admin'] },
     { to: '/super-admin', label: 'Super Admin', roles: ['super_admin'] },
-    { to: `/m/${DEMO_RESTAURANT_SLUG}/T01`, label: 'QR Menu', roles: ['kitchen', 'waiter', 'cashier', 'owner', 'super_admin'] },
+    { to: '/m/demo/T01', label: 'QR Menu', roles: ['kitchen', 'waiter', 'cashier', 'owner', 'super_admin'] },
   ];
 
   const visibleLinks = links.filter((l) => (profile ? l.roles.includes(profile.role) : false));
@@ -36,11 +35,11 @@ export const StaffTopBar: React.FC<StaffTopBarProps> = ({ restaurantName, logoUr
         <div className="container-staff py-3 flex flex-wrap items-center justify-between gap-4">
           <div className="shrink-0">
             <BrandLogo
-              title={profile?.role === 'super_admin' ? PLATFORM_NAME : restaurantName || mockRestaurant.name}
+              title={profile?.role === 'super_admin' ? PLATFORM_NAME : restaurantName || PLATFORM_NAME}
               tagline={
                 profile
                   ? `${profile.name} · ${profile.role.replace('_', ' ')}`
-                  : mockRestaurant.tagline
+                  : 'QR Table Ordering'
               }
               logoUrl={profile?.role === 'super_admin' ? undefined : logoUrl}
             />
